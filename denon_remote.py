@@ -1,0 +1,1537 @@
+#!/usr/bin/env python3
+"""DenonRemote: a system tray remote for Denon AV receivers (Denon control protocol over TCP).
+
+Left click: show/hide the remote.  Middle click: mute.  Right click: quick menu.
+Inputs, their names, zones and the volume limit come from the receiver itself.
+"""
+import argparse
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from PyQt6.QtCore import (QByteArray, QEvent, QLockFile, QObject, QPoint, QSize, QStandardPaths, Qt,
+                          QTimer, QUrl, pyqtClassInfo, pyqtSignal, pyqtSlot)
+from PyQt6.QtDBus import QDBusConnection, QDBusInterface
+from PyQt6.QtGui import QAction, QActionGroup, QGuiApplication, QIcon, QPainter, QPixmap
+from PyQt6.QtNetwork import (QAbstractSocket, QHostAddress, QNetworkAccessManager, QNetworkReply,
+                             QNetworkRequest, QTcpSocket, QUdpSocket)
+from PyQt6.QtSvg import QSvgRenderer
+from PyQt6.QtWidgets import (QApplication, QButtonGroup, QInputDialog, QLabel, QMenu,
+                             QPushButton, QSlider, QStackedWidget, QStyle,
+                             QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
+
+# --- Version ------------------------------------------------------------
+__version__ = "denon_remote.py 0.0.17"
+
+# --- Version history ----------------------------------------------------
+# v0.0.17: Renamed to denon_remote.py; icons now loaded from art/
+
+APP_NAME = "DenonRemote"
+APP_ID = "denonremote"  # matches denonremote.desktop and the icon name
+PORT = 23               # Denon control protocol (telnet)
+INFO_PORT = 8080        # web interface; Deviceinfo.xml has the model and MAC address
+CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+CONFIG_PATH = CONFIG_HOME / "denonremote" / "config.json"
+OLD_CONFIG_PATH = CONFIG_HOME / "denremote" / "config.json"  # from when the app was called DenRemote
+ICON_PATH = Path(__file__).resolve().parent / "art" / "denon-remote.svg"
+TRAY_ICON_PATH = ICON_PATH.with_name("denon-remote-tray.svg")  # simpler, made for 22 px
+
+RECONNECT_MS = 5000
+POLL_MS = 30000          # the receiver pushes changes; this only proves the link is alive
+SILENCE_LIMIT_POLLS = 3  # polls without any reply before the link is declared dead
+SEND_GAP_MS = 60         # Denon wants a pause between commands
+VOLUME_SEND_MS = 120     # slider drags are throttled to this interval
+VOLUME_HOLD_MS = 600     # ignore echoes this long after the user moved the slider
+SOURCE_CHECK_MS = 1500   # time to wait before trying an input's alternative code
+MODE_CHECK_MS = 3000     # time a sound mode change may take before asking where it ended up
+MODE_CHECKS = 3          # times to ask before giving up on a sound mode change
+LIST_QUERY_MS = 800      # after a mode change, wait this long before asking for the mode list
+
+# Names for inputs the receiver does not rename (SSFUN only lists renameable ones).
+DEFAULT_SOURCE_NAMES = {
+    "NET": "HEOS Music", "BT": "Bluetooth", "USB/IPOD": "iPod/USB", "USB": "USB",
+    "TUNER": "Tuner", "PHONO": "Phono", "CD": "CD", "BD": "Blu-ray", "DVD": "DVD",
+    "TV": "TV Audio", "SAT/CBL": "CBL/SAT", "MPLAY": "Media Player", "GAME": "Game",
+    "GAME1": "Game", "GAME2": "Game 2", "AUX1": "AUX1", "AUX2": "AUX2", "SOURCE": "Source",
+}
+# Zone 2 messages that are not an input: Z2ON, Z2MUON, Z2CS..., Z2SLP... and so on.
+ZONE_NON_SOURCE = ("ON", "OFF", "MU", "CS", "CV", "HPF", "PS", "QUICK", "SMART", "SLP", "STBY", "HDA", "SS")
+
+# Sound mode commands (MS...). The receiver reports the active mode in its own words.
+SOUND_MODES = [("Movie", "MOVIE"), ("Music", "MUSIC"), ("Game", "GAME"), ("Direct", "DIRECT"),
+               ("Pure Direct", "PURE DIRECT"), ("Stereo", "STEREO"), ("Multi Ch Stereo", "MCH STEREO"),
+               ("Auto", "AUTO")]
+# Entries of the receiver's own sound mode list that have a direct command (tested on an
+# AVC-X3900H). Everything else, such as the Dolby variants, is reached by stepping through
+# the list with MSLEFT/MSRIGHT, which is also the fallback when a direct command lands elsewhere.
+MODE_COMMANDS = {
+    "Stereo": "STEREO", "Multi Ch Stereo": "MCH STEREO", "Mono Movie": "MONO MOVIE",
+    "AURO Surround": "AURO2DSURR", "DTS Neural:X": "DTS SURROUND", "Direct": "DIRECT",
+    "Pure Direct": "PURE DIRECT",
+}
+MODE_NAMES = {
+    "DOLBY AUDIO-DSUR": "Dolby Surround", "DOLBY ATMOS": "Dolby Atmos", "DOLBY DIGITAL": "Dolby Digital",
+    "DOLBY AUDIO-DD+": "Dolby Digital Plus", "DOLBY AUDIO-TRUEHD": "Dolby TrueHD", "DTS SURROUND": "DTS Surround",
+    "DTS NEURAL:X": "DTS Neural:X", "NEURAL:X": "DTS Neural:X", "MCH STEREO": "Multi Ch Stereo",
+    "PURE DIRECT": "Pure Direct", "MULTI CH IN": "Multi Ch In", "M CH IN+DSUR": "Multi Ch In + Dolby Surround",
+}
+
+
+def canonical_source(code: str) -> str:
+    """Some models report GAME where the input list says GAME1; treat them as one."""
+    return "GAME" if code in ("GAME", "GAME1") else code
+
+
+def parse_volume(digits: str) -> int | None:
+    """'50' -> 100, '505' -> 101: volume in half steps, so 0.5 is never lost."""
+    if not digits.isdigit() or len(digits) not in (2, 3):
+        return None
+    raw = int(digits[:2]) * 2
+    if len(digits) == 3 and digits[2] == "5":
+        raw += 1
+    return raw
+
+
+def volume_command(raw: int) -> str:
+    """100 -> '50', 101 -> '505'."""
+    whole, half = divmod(max(raw, 0), 2)
+    return f"{whole:02d}" + ("5" if half else "")
+
+
+def parse_device_info(xml_text: str) -> dict:
+    """Pick the few fields we need from Deviceinfo.xml without trusting its structure."""
+    info = {}
+    for tag, key in (("ModelName", "model"), ("MacAddress", "mac"), ("DeviceZones", "zones")):
+        match = re.search(rf"<{tag}>\s*([^<]*?)\s*</{tag}>", xml_text)
+        if match:
+            info[key] = match.group(1)
+    return info
+
+
+# --- protocol -----------------------------------------------------------------
+
+class LineParser:
+    """Splits the receiver's byte stream into messages, which end with a carriage return."""
+
+    def __init__(self):
+        self.buffer = bytearray()
+
+    def feed(self, data: bytes) -> list[str]:
+        self.buffer += data
+        lines = []
+        while True:
+            end = self.buffer.find(b"\r")
+            if end < 0:
+                if len(self.buffer) > 1 << 16:
+                    self.buffer.clear()  # never a real message; drop it
+                return lines
+            line = bytes(self.buffer[:end]).decode("utf-8", "replace").strip("\n ")
+            del self.buffer[:end + 1]
+            if line:
+                lines.append(line)
+
+
+@dataclass
+class Zone:
+    id: int
+    name: str
+    vol_max: int            # in display units
+    half_steps: bool = True  # raw value is display * 2 (Denon has 0.5 steps)
+
+
+@dataclass
+class Selector:
+    id: str
+    name: str
+    zones: int = 0b11  # bitmask: 1 main, 2 zone 2
+
+
+@dataclass
+class DeviceInfo:
+    model: str = ""
+    zones: list[Zone] = field(default_factory=list)
+    selectors: list[Selector] = field(default_factory=list)
+
+
+# --- connection ---------------------------------------------------------------
+
+class Discovery(QObject):
+    """Sends an SSDP search for Denon receivers and reports each one that answers."""
+    found = pyqtSignal(str)  # host
+
+    SEARCH = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n"
+              "MX: 2\r\nST: urn:schemas-denon-com:device:ACT-Denon:1\r\n\r\n").encode()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.socket = QUdpSocket(self)
+        self.socket.bind(QHostAddress(QHostAddress.SpecialAddress.AnyIPv4), 0)
+        self.socket.readyRead.connect(self._read)
+
+    def probe(self):
+        self.socket.writeDatagram(self.SEARCH, QHostAddress("239.255.255.250"), 1900)
+
+    def _read(self):
+        while self.socket.hasPendingDatagrams():
+            datagram = self.socket.receiveDatagram()
+            text = bytes(datagram.data()).decode("utf-8", "replace")
+            if re.search(r"(?im)^st:\s*urn:schemas-denon-com:device:ACT-Denon", text):
+                self.found.emit(datagram.senderAddress().toString().removeprefix("::ffff:"))
+
+
+def fetch_device_info(network: QNetworkAccessManager, host: str, done):
+    """Calls done(dict) with model/mac/zones from the receiver's web interface ({} on failure)."""
+    request = QNetworkRequest(QUrl(f"http://{host}:{INFO_PORT}/goform/Deviceinfo.xml"))
+    request.setTransferTimeout(4000)
+    reply = network.get(request)
+
+    def finished():
+        ok = reply.error() == QNetworkReply.NetworkError.NoError
+        data = bytes(reply.readAll()).decode("utf-8", "replace") if ok else ""
+        reply.deleteLater()
+        done(parse_device_info(data) if ok else {})
+
+    reply.finished.connect(finished)
+
+
+class Receiver(QObject):
+    """TCP link to the receiver. Reconnects on its own for as long as the app runs.
+
+    Denon receivers accept only one control connection at a time, and want a short
+    pause between commands, so outgoing commands are queued.
+    """
+    link_changed = pyqtSignal(bool)
+    message = pyqtSignal(str)
+
+    def __init__(self, host: str = "", port: int = PORT, parent=None):
+        super().__init__(parent)
+        self.host, self.port = host, port
+        self.online = False
+        self.silent_polls = 0
+        self.parser = LineParser()
+        self.queue: list[str] = []
+        self.socket = QTcpSocket(self)
+        self.socket.connected.connect(self._on_connected)
+        self.socket.disconnected.connect(self._on_lost)
+        self.socket.errorOccurred.connect(lambda _e: self._on_lost())
+        self.socket.readyRead.connect(self._on_read)
+        self.retry = QTimer(self, singleShot=True, interval=RECONNECT_MS)
+        self.retry.timeout.connect(self.connect_now)
+        self.poll = QTimer(self, interval=POLL_MS)
+        self.poll.timeout.connect(self._on_poll)
+        self.pacer = QTimer(self, singleShot=True, interval=SEND_GAP_MS)
+        self.pacer.timeout.connect(self._send_next)
+
+    def set_host(self, host: str):
+        if host == self.host and self.online:
+            return
+        self.host = host
+        self.socket.abort()
+        self.connect_now()
+
+    def connect_now(self):
+        self.retry.stop()
+        if self.host and self.socket.state() == QAbstractSocket.SocketState.UnconnectedState:
+            self.parser = LineParser()
+            self.socket.connectToHost(self.host, self.port)
+
+    def reconnect(self):
+        self.socket.abort()
+        self.connect_now()
+
+    def send(self, message: str):
+        if not self.online:
+            return
+        # A newer volume command replaces one still waiting, so drags never lag behind.
+        prefix = re.match(r"(MV|Z2)(?=\d)", message)
+        if prefix:
+            self.queue = [m for m in self.queue if not re.match(prefix.group(1) + r"\d", m)]
+        self.queue.append(message)
+        if not self.pacer.isActive():
+            self._send_next()
+
+    def _send_next(self):
+        if self.queue and self.online:
+            self.socket.write((self.queue.pop(0) + "\r").encode())
+            self.socket.flush()  # send now, so the pause is measured from the real send
+            self.pacer.start()
+
+    def _on_connected(self):
+        self.online, self.silent_polls = True, 0
+        self.queue.clear()
+        self.poll.start()
+        self.link_changed.emit(True)
+
+    def _on_lost(self):
+        self.poll.stop()
+        self.pacer.stop()
+        self.queue.clear()
+        if self.online:
+            self.online = False
+            self.link_changed.emit(False)
+        if self.socket.state() != QAbstractSocket.SocketState.UnconnectedState:
+            self.socket.abort()
+        self.retry.start()
+
+    def _on_read(self):
+        self.silent_polls = 0
+        for line in self.parser.feed(bytes(self.socket.readAll())):
+            self.message.emit(line)
+
+    def _on_poll(self):
+        self.silent_polls += 1
+        if self.silent_polls > SILENCE_LIMIT_POLLS:
+            self._on_lost()
+        else:
+            self.send("PW?")
+
+
+# --- state --------------------------------------------------------------------
+
+class State(QObject):
+    """What the receiver last told us, plus the commands that act on it."""
+    changed = pyqtSignal()
+    info_changed = pyqtSignal()
+    device_info = pyqtSignal(dict)
+
+    QUERIES = ["PW?", "ZM?", "MV?", "MU?", "SI?", "MS?", "MSQUICK ?", "SSVCTZMA ?",
+               "SSFUN ?", "SSSOD ?", "Z2?", "Z2MU?", "MNMEN?"]
+
+    def __init__(self, receiver: Receiver, parent=None):
+        super().__init__(parent)
+        self.receiver = receiver
+        self.network = QNetworkAccessManager(self)
+        self.info = DeviceInfo()
+        self.power: dict[int, bool] = {}
+        self.volume: dict[int, int | None] = {}
+        self.muted: dict[int, bool] = {}
+        self.source: dict[int, str] = {}
+        self.vol_max = 98
+        self.relative = False   # True when the receiver shows volume in dB
+        self.mode = ""          # MS... as sent by the receiver
+        self.mode_label = ""    # the receiver's own description, when it sends one
+        self.quick = 0
+        self.menu_open = False
+        self.has_zone2 = False
+        self.renames: dict[str, str] = {}
+        self.in_use: list[str] = []
+        self._renames_pending: dict[str, str] = {}
+        self._in_use_pending: list[str] = []
+        self.mode_options: list[str] = []  # the receiver's list of modes for the current input
+        self._options_pending: list[str] = []
+        self._mode_target: str | None = None
+        self._steps_left = 0
+        self._checks_left = 0
+        self._step = 0                    # counts mode commands sent
+        self._list_asked: deque[int] = deque()  # for each "OPSML ?" in flight: the step it followed
+        self._mode_timer = QTimer(self, singleShot=True, interval=MODE_CHECK_MS)
+        self._mode_timer.timeout.connect(self._on_mode_timeout)
+        self._list_query = QTimer(self, singleShot=True, interval=LIST_QUERY_MS)
+        self._list_query.timeout.connect(self._ask_mode_list)
+        receiver.message.connect(self._on_message)
+        receiver.link_changed.connect(self._on_link)
+        self._update_zones()
+
+    @property
+    def online(self) -> bool:
+        return self.receiver.online
+
+    def zone(self, zone_id: int) -> Zone | None:
+        return next((z for z in self.info.zones if z.id == zone_id), None)
+
+    def source_label(self, code: str) -> str:
+        return self.renames.get(code) or DEFAULT_SOURCE_NAMES.get(code, code.title())
+
+    def source_name(self, zone_id: int = 1) -> str:
+        code = self.source.get(zone_id, "")
+        match = next((s for s in self.info.selectors if canonical_source(s.id) == canonical_source(code)), None)
+        return match.name if match else self.source_label(code)
+
+    def same_source(self, zone_id: int, code: str) -> bool:
+        return canonical_source(self.source.get(zone_id, "")) == canonical_source(code)
+
+    def mode_name(self) -> str:
+        if self.mode_label:
+            return self.mode_label
+        return MODE_NAMES.get(self.mode, self.mode.title())
+
+    def format_volume(self, raw: int | None) -> str:
+        if raw is None:
+            return "--"
+        value = raw / 2
+        if self.relative:
+            return f"{value - 80:.1f} dB"
+        return f"{value:g}"
+
+    def _on_link(self, online: bool):
+        if online:
+            self.requery()
+            fetch_device_info(self.network, self.receiver.host, self._on_device_info)
+        self.changed.emit()
+
+    def requery(self):
+        self._list_asked.clear()
+        for query in self.QUERIES:
+            self.receiver.send(query)
+        self._ask_mode_list()
+
+    def _ask_mode_list(self):
+        self._list_asked.append(self._step)
+        self.receiver.send("OPSML ?")
+
+    def _on_device_info(self, info: dict):
+        if info.get("model"):
+            self.info.model = info["model"]
+        if info.get("zones", "").isdigit() and int(info["zones"]) >= 2:
+            self.has_zone2 = True
+            self._update_zones()
+        self.device_info.emit(info)
+        self.info_changed.emit()
+        self.changed.emit()
+
+    def _update_zones(self):
+        zones = [Zone(1, "Main", self.vol_max)]
+        if self.has_zone2:
+            zones.append(Zone(2, "Zone 2", self.vol_max))
+        self.info.zones = zones
+
+    def _update_selectors(self):
+        codes = self.in_use or list(self.renames)
+        selectors = [Selector(code, self.source_label(code)) for code in codes]
+        if self.has_zone2:
+            selectors.append(Selector("SOURCE", "Source", zones=0b10))
+        self.info.selectors = selectors
+
+    def _on_message(self, line: str):
+        before_zones = self.has_zone2
+        if self._parse(line) is False:
+            return
+        if self.has_zone2 != before_zones:
+            self._update_zones()
+            self._update_selectors()
+            self.info_changed.emit()
+        self.changed.emit()
+
+    def _parse(self, line: str):  # noqa: C901 - one branch per message type
+        if line in ("PWON", "PWSTANDBY"):
+            return False  # whole-unit power; the zones report their own state
+        if line in ("ZMON", "ZMOFF"):
+            self.power[1] = line == "ZMON"
+        elif line.startswith("MVMAX"):
+            raw = parse_volume(line[5:].strip())
+            if raw is not None:
+                self.vol_max = raw // 2
+                self._update_zones()
+                self.info_changed.emit()
+        elif line.startswith("MV"):
+            raw = parse_volume(line[2:])
+            if raw is None:
+                return False
+            self.volume[1] = raw
+        elif line in ("MUON", "MUOFF"):
+            self.muted[1] = line == "MUON"
+        elif line.startswith("SI"):
+            self.source[1] = line[2:].strip()
+        elif line.startswith("MSQUICK"):
+            self.quick = int(line[7:]) if line[7:].isdigit() else 0
+        elif line.startswith("MS"):
+            mode = line[2:].strip()
+            if mode != self.mode:
+                self.mode_label = ""  # the receiver sends a fresh description after a change
+                self._list_query.start()  # and the list of modes may differ now
+            self.mode = mode
+        elif line.startswith("OPSML"):
+            # "OPSML 031Dolby Atmos/DSurr": the answer to "OPSML ?", the current input's list in
+            # order, ending with "OPSML END". After a change the receiver also sends lines like
+            # "OPSMLALL MOV031Dolby Atmos/DSurr"; those can mix groups, so they only update the
+            # active mode, never the list. Format: number, chosen flag, name.
+            body = line[5:].strip()
+            entry = re.fullmatch(r"(ALL [A-Z]{3})?(\d{2})([01])(.+)", body)
+            if entry:
+                chosen, name = entry.group(3) == "1", entry.group(4).strip()
+                if not entry.group(1):
+                    self._options_pending.append(name)
+                if chosen:
+                    self.mode_label = name
+            elif body == "END":
+                # A complete answer. A mode change only moves on when the question was asked
+                # after its latest command; an older answer describes the mode before it.
+                self.mode_options = self._options_pending
+                self._options_pending = []
+                asked_after = self._list_asked.popleft() if self._list_asked else -1
+                if asked_after == self._step:
+                    self._continue_mode_change()
+            else:
+                return False
+        elif line.startswith("SSFUN"):
+            body = line[5:].strip()
+            if body == "END":
+                self.renames = self._renames_pending
+                self._renames_pending = {}
+                self._update_selectors()
+                self.info_changed.emit()
+            elif " " in body:
+                code, name = body.split(" ", 1)
+                self._renames_pending[code] = name.strip()
+                return False
+        elif line.startswith("SSSOD"):
+            body = line[5:].strip()
+            if body == "END":
+                self.in_use = self._in_use_pending
+                self._in_use_pending = []
+                self._update_selectors()
+                self.info_changed.emit()
+            elif body.endswith(" USE"):
+                self._in_use_pending.append(body[:-4].strip())
+                return False
+            else:
+                return False
+        elif line.startswith("SSSMG"):
+            group = line[5:].strip()  # MOV, MUS, GAM or PUR: which group's mode list applies
+            if group != getattr(self, "_mode_group", group):
+                self._list_query.start()
+            self._mode_group = group
+            return False
+        elif line.startswith("SSVCTZMADIS"):
+            self.relative = line[11:].strip() == "REL"
+        elif line.startswith("MNMEN"):
+            self.menu_open = line[5:].strip() == "ON"
+        elif line.startswith("Z2"):
+            return self._parse_zone2(line[2:])
+        else:
+            return False
+
+    def _parse_zone2(self, value: str):
+        self.has_zone2 = True
+        if value in ("ON", "OFF"):
+            self.power[2] = value == "ON"
+        elif value in ("MUON", "MUOFF"):
+            self.muted[2] = value == "MUON"
+        elif value.isdigit():
+            self.volume[2] = parse_volume(value)
+        elif value and not value.startswith(ZONE_NON_SOURCE):
+            self.source[2] = value.strip()
+        else:
+            return None  # zone 2 exists; nothing else to record
+        return None
+
+    # Commands --------------------------------------------------------------
+
+    def set_power(self, zone_id: int, on: bool):
+        self.receiver.send(("ZM" if zone_id == 1 else "Z2") + ("ON" if on else "OFF"))
+
+    def set_volume(self, zone_id: int, raw: int):
+        if zone_id == 1:
+            self.receiver.send("MV" + volume_command(raw))
+        else:
+            self.receiver.send("Z2" + volume_command(raw - raw % 2))  # zone 2 has whole steps only
+
+    def toggle_mute(self, zone_id: int = 1):
+        state = "OFF" if self.muted.get(zone_id) else "ON"
+        self.receiver.send(("MU" if zone_id == 1 else "Z2MU") + state)
+
+    def set_source(self, zone_id: int, code: str):
+        prefix = "SI" if zone_id == 1 else "Z2"
+        self.receiver.send(prefix + code)
+        if code == "GAME1":
+            # The input list says GAME1, but some firmware only accepts GAME.
+            def retry():
+                if not self.same_source(zone_id, code) and self.source.get(zone_id) != code:
+                    self.receiver.send(prefix + "GAME")
+            QTimer.singleShot(SOURCE_CHECK_MS, retry)
+
+    def set_mode(self, code: str):
+        self._mode_target = None
+        self._step += 1
+        self.receiver.send("MS" + code)
+        self._list_query.start()  # Movie/Music/Game can switch the mode group without changing the mode
+
+    def select_mode_option(self, name: str):
+        """Pick an entry of the receiver's own sound mode list."""
+        if name not in self.mode_options or name == self.mode_label:
+            return
+        self._mode_target = name
+        self._steps_left = len(self.mode_options)
+        self._checks_left = MODE_CHECKS
+        command = MODE_COMMANDS.get(name)
+        if command:
+            self._step += 1
+            self.receiver.send("MS" + command)
+            self._mode_timer.start()
+        else:
+            self._step_toward_target()
+
+    def _step_toward_target(self):
+        target, current = self._mode_target, self.mode_label
+        if (target is None or target == current or self._steps_left <= 0
+                or target not in self.mode_options or current not in self.mode_options):
+            self._mode_target = None
+            return
+        self._steps_left -= 1
+        self._checks_left = MODE_CHECKS
+        forward = self.mode_options.index(target) > self.mode_options.index(current)
+        self._step += 1
+        self.receiver.send("MSRIGHT" if forward else "MSLEFT")
+        self._mode_timer.start()
+
+    def _continue_mode_change(self):
+        """The receiver confirmed its current mode: done, or take the next step."""
+        if self._mode_target is None:
+            return
+        self._mode_timer.stop()
+        if self.mode_label == self._mode_target:
+            self._mode_target = None
+        else:
+            self._step_toward_target()
+
+    def _on_mode_timeout(self):
+        """No confirmed answer yet (the mode did not change, or slowly): ask where it is."""
+        if self._mode_target is None:
+            return
+        self._checks_left -= 1
+        if self._checks_left <= 0:
+            self._mode_target = None
+            return
+        self._ask_mode_list()
+        self._mode_timer.start()
+
+    def quick_select(self, number: int):
+        self.receiver.send(f"MSQUICK{number}")
+
+    def toggle_setup_menu(self):
+        self.receiver.send("MNMEN " + ("OFF" if self.menu_open else "ON"))
+
+
+# --- window position ----------------------------------------------------------
+
+@pyqtClassInfo("D-Bus Interface", "org.denonremote.Position")
+class PositionSaver(QObject):
+    """Remembers the window position across hides and logins.
+
+    X11: the app reads and restores its position itself, stored in its config.
+    Wayland: an app can do neither, and KWin does not save positions to disk, so a
+    one-shot KWin script reports the position and it is stored in the KWin rule.
+    """
+    SERVICE = "org.denonremote.App"
+    PLUGIN = "denonremote-position-report"
+    SCRIPT = f"""
+for (const w of workspace.windowList()) {{
+    if (w.resourceClass == "{APP_ID}" && w.normalWindow) {{
+        const g = w.frameGeometry;
+        callDBus("{SERVICE}", "/Position", "org.denonremote.Position", "setPosition",
+                 Math.round(g.x) + "," + Math.round(g.y));
+    }}
+}}
+"""
+
+    def __init__(self, stored=None, store=None, parent=None):
+        super().__init__(parent)
+        self.x11 = QGuiApplication.platformName() == "xcb"
+        self.stored, self.store = stored, store
+        self.bus = QDBusConnection.sessionBus()
+        self.enabled = (QGuiApplication.platformName().startswith("wayland")
+                        and self.bus.isConnected() and self.bus.registerService(self.SERVICE)
+                        and self.bus.registerObject("/Position", self,
+                                                    QDBusConnection.RegisterOption.ExportAllSlots))
+        self.done = None
+        self.timeout = QTimer(self, singleShot=True, interval=300)
+        self.timeout.timeout.connect(self._finish)
+        runtime = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation)
+        self.script_path = Path(runtime) / "denonremote-position.js"
+
+    def _kwin(self, path: str, interface: str) -> QDBusInterface:
+        return QDBusInterface("org.kde.KWin", path, interface, self.bus)
+
+    def place(self, window: QWidget):
+        """X11 only: put the window back, unless that spot is no longer on a screen."""
+        if self.x11 and self.stored:
+            point = QPoint(*self.stored)
+            if QGuiApplication.screenAt(point):
+                window.move(point)
+
+    def capture(self, position: QPoint, done):
+        """Save the position, then call done() whether or not that worked."""
+        if self.x11:
+            self.stored = [position.x(), position.y()]
+            if self.store:
+                self.store(self.stored)
+        if not self.enabled:
+            done()
+            return
+        self.done = done
+        self.timeout.start()
+        self.script_path.write_text(self.SCRIPT)
+        reply = self._kwin("/Scripting", "org.kde.kwin.Scripting").call(
+            "loadScript", str(self.script_path), self.PLUGIN)
+        values = reply.arguments()
+        if values and isinstance(values[0], int) and values[0] >= 0:
+            self._kwin(f"/Scripting/Script{values[0]}", "org.kde.kwin.Script").call("run")
+        else:
+            self._finish()
+
+    @pyqtSlot(str)
+    def setPosition(self, value: str):
+        if re.fullmatch(r"-?\d+,-?\d+", value):
+            try:
+                subprocess.run(["kwriteconfig6", "--file", "kwinrulesrc", "--group", "denonremote-position",
+                                "--key", "position", value], check=False, timeout=2)
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"Could not save window position: {error}", file=sys.stderr)
+        self._finish()
+
+    def _finish(self):
+        self.timeout.stop()
+        self._kwin("/Scripting", "org.kde.kwin.Scripting").call("unloadScript", self.PLUGIN)
+        done, self.done = self.done, None
+        if done:
+            done()
+
+
+# --- remote window ------------------------------------------------------------
+
+WINDOW_W, WINDOW_H = 680, 688
+NAV_H, BAR_H = 44, 48
+BODY_H = WINDOW_H - NAV_H - BAR_H
+
+# Favourite tiles: input code, label until the receiver sends its own names, icon.
+FAVORITES = [("BD", "Blu-ray", "disc"), ("SAT/CBL", "CBL/SAT", "cable"), ("GAME1", "Game", "game"),
+             ("MPLAY", "Media Player", "stream"), ("TV", "TV Audio", "tv"), ("NET", "HEOS Music", "globe"),
+             ("TUNER", "Tuner", "antenna")]
+SOURCE_ICONS = {code: icon for code, _, icon in FAVORITES} | {
+    "GAME": "game", "DVD": "disc", "CD": "disc", "PHONO": "phono", "AUX1": "aux", "AUX2": "aux",
+    "BT": "bluetooth", "USB/IPOD": "pc", "USB": "pc", "SOURCE": "receiver"}
+MAIN_MODES = [("Movie", "MOVIE"), ("Music", "MUSIC"), ("Game", "GAME"), ("Pure", "PURE DIRECT")]
+
+ICONS = {id_: icon for id_, _, icon in FAVORITES} | {
+    "11": "stream", "05": "pc", "23": "tv", "12": "tv", "22": "phono", "2E": "bluetooth"}
+SERVICE_LABELS = {"18": "Airplay", "F0": "USB Front", "40": "Chromecast"}
+DEFAULT_MODES = [("Movie", "MOVIE"), ("Music", "MUSIC"), ("Game", "GAME"), ("THX", "04")]
+
+ICONS = {
+    "home": '<path d="M3 11.5 12 3l9 8.5M5.5 9.5V21h5v-6h3v6h5V9.5"/>',
+    "grid": '<path d="M3 3h18v18H3zM12 3v18M3 12h18"/>',
+    "speaker": '<path d="M3 9v6h4l5 4V5L7 9zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11M20.5 4a11.5 11.5 0 0 1 0 16"/>',
+    "disc": '<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="3"/>',
+    "cable": '<path d="M2 8h20v8H2zM5 16v2M19 16v2M5 11h8M16 11h3"/>',
+    "game": '<path d="M7 7h10a5 5 0 0 1 5 5l.5 4a2.5 2.5 0 0 1-4.5 1.5L16 15H8l-2 2.5A2.5 2.5 0 0 1 1.5 16L2 12a5 5 0 0 1 5-5zM7 9.5v4M5 11.5h4M15 10.5h1M17.5 12.5h1"/>',
+    "power": '<path d="M12 2.5v9M7 5.5a9 9 0 1 0 10 0"/>',
+    "antenna": '<path d="M12 11v10M10 9a2 2 0 1 1 4 0 2 2 0 0 1-4 0zM7.5 13a6 6 0 0 1 0-8.5M16.5 4.5a6 6 0 0 1 0 8.5M5 15.5a10 10 0 0 1 0-13.5M19 2a10 10 0 0 1 0 13.5"/>',
+    "globe": '<circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c3 3 4 6 4 9.5s-1 6.5-4 9.5c-3-3-4-6-4-9.5s1-6.5 4-9.5z"/>',
+    "aux": '<path d="M2 5h20v14H2zM5 8h11v8H5zM9 10l4 2-4 2zM19 8v1M19 12v1"/>',
+    "up": '<path d="M5 15.5l7-7 7 7"/>',
+    "down": '<path d="M5 8.5l7 7 7-7"/>',
+    "left": '<path d="M15.5 5l-7 7 7 7"/>',
+    "right": '<path d="M8.5 5l7 7-7 7"/>',
+    "square": '<path d="M4.5 4.5h15v15h-15z"/>',
+    "repeat": '<path d="M3 12V7h16M16 4l3 3-3 3M21 12v5H5M8 14l-3 3 3 3"/>',
+    "back": '<path d="M21.5 12h-19M9.5 5l-7 7 7 7"/>',
+    "receiver": '<path d="M3 4h18v9H3zM6 8.5h8M12 13v4M4 20h16M12 17v3"/>',
+    "tower": '<path d="M6 2h12v20H6z"/><circle cx="12" cy="7" r="2"/><circle cx="12" cy="15" r="3.5"/>',
+    "cast": '<path d="M4 11V5h16v12h-6M3 13a7 7 0 0 1 7 7M3 17a3 3 0 0 1 3 3"/>',
+    "gear": '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+    "more": '<path d="M4 12h.5M12 12h.5M20 12h.5" stroke-width="2.6" stroke-linecap="round"/>',
+    "stream": '<path d="M3 5h18v11H3zM6 20h12M9 13a3 3 0 0 1 6 0M6.5 13a5.5 5.5 0 0 1 11 0"/>',
+    "pc": '<path d="M2 5h13v10H2zM5 19h7M8.5 15v4M17 5h5v14h-5zM19 8h1"/>',
+    "tv": '<path d="M2 5h20v13H2zM8 21h8M12 18v3"/>',
+    "phono": '<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="3.5" fill="COLOR"/>',
+    "bluetooth": '<path d="M7 7l10 10-5 5V2l5 5L7 17"/>',
+    "mute": '<path d="M3 9v6h4l5 4V5L7 9zM16 9l6 6M22 9l-6 6"/>',
+}
+
+# Dark theme. Every colour in the window comes from here.
+COLORS = {
+    "window": "#1e2124",     # page background
+    "bar": "#2a2e32",        # top and bottom bars
+    "bar_hover": "#3a4046",
+    "text": "#eceff1",
+    "text_dim": "#9aa1a7",   # sound mode description
+    "icon": "#dfe3e6",
+    "tile": "#33383d",       # buttons and tiles
+    "tile_hover": "#3f454b",
+    "tile_pressed": "#4b5259",
+    "tile_disabled": "#26292d",
+    "text_disabled": "#61686e",
+    "accent": "#2b6cb0",     # selected input, zone, quick select; the blue from the icon
+    "accent_light": "#5aa0e6",
+    "border": "#4a5056",
+    "flyout": "#2a2e32",
+}
+C = COLORS
+
+STYLE = f"""
+#remote {{ background: {C["window"]}; }}
+#remote QLabel {{ color: {C["text"]}; background: transparent; }}
+#nav {{ background: {C["bar"]}; }}
+#nav QLabel {{ color: {C["text"]}; font-size: 18px; }}
+#bar {{ background: {C["bar"]}; }}
+#separator {{ background: {C["text_dim"]}; }}
+QToolButton {{ border: none; background: transparent; }}
+#nav QToolButton:hover, #bar QToolButton:hover, #plain:hover {{ background: {C["bar_hover"]}; }}
+#nav QToolButton:disabled {{ background: transparent; }}
+QPushButton {{ background: {C["tile"]}; color: {C["text"]}; border: none; font-size: 16px; }}
+QPushButton:hover {{ background: {C["tile_hover"]}; }}
+QPushButton:pressed {{ background: {C["tile_pressed"]}; }}
+QPushButton:checked {{ background: {C["accent"]}; color: #ffffff; }}
+QPushButton:disabled {{ background: {C["tile_disabled"]}; color: {C["text_disabled"]}; }}
+#tile {{ font-size: 13px; text-align: left; padding-left: 10px; }}
+#modepick {{ background: transparent; color: {C["text_dim"]}; font-size: 14px; padding: 0 18px; }}
+#modepick:hover {{ background: {C["tile"]}; color: {C["text"]}; }}
+#modepick:disabled {{ background: transparent; color: {C["text_disabled"]}; }}
+#modepick::menu-indicator {{ subcontrol-position: right center; subcontrol-origin: padding; right: 6px; }}
+#pad {{ background: {C["tile"]}; border: 1px solid {C["border"]}; }}
+#pad:hover {{ background: {C["tile_hover"]}; }}
+#pad:pressed {{ background: {C["tile_pressed"]}; }}
+#flyout {{ background: {C["flyout"]}; border: 1px solid {C["border"]}; }}
+#flyout QLabel {{ color: {C["text"]}; background: transparent; }}
+QSlider::groove:horizontal {{ height: 4px; background: {C["border"]}; }}
+QSlider::sub-page:horizontal {{ background: {C["accent_light"]}; }}
+QSlider::handle:horizontal {{ background: {C["text"]}; width: 10px; margin: -10px 0; }}
+QSlider::handle:horizontal:disabled, QSlider::sub-page:horizontal:disabled {{ background: {C["border"]}; }}
+"""
+
+
+# Used only when art/denon-remote.svg is missing: a receiver front panel.
+FALLBACK_ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+                 '<rect x="2" y="15" width="60" height="34" rx="4" fill="#2b2f33" stroke="#aab2b7" stroke-width="2"/>'
+                 '<circle cx="11" cy="32" r="6" fill="#d5dade"/><circle cx="53" cy="32" r="6" fill="#d5dade"/>'
+                 '<rect x="20" y="25" width="24" height="14" rx="1.5" fill="#4fc3f7"/></svg>')
+
+
+def app_icon(opacity: float = 1.0, path: Path = ICON_PATH) -> QIcon:
+    """An icon from an SVG in art/ (denon-remote.svg unless told otherwise)."""
+    if path != ICON_PATH and not path.exists():
+        path = ICON_PATH
+    renderer = QSvgRenderer(str(path)) if path.exists() else QSvgRenderer()
+    if not renderer.isValid():
+        renderer = QSvgRenderer(QByteArray(FALLBACK_ICON.encode()))
+    icon = QIcon()
+    for size in (16, 22, 24, 32, 48, 64, 128, 256):
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setOpacity(opacity)
+        renderer.render(painter)
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
+
+
+def svg_pixmap(name: str, color: str, size: int) -> QPixmap:
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
+           f'stroke="{color}" stroke-width="1.3" stroke-linejoin="round">'
+           f'{ICONS[name].replace("COLOR", color)}</svg>')
+    scale = 3  # stays sharp on HiDPI screens
+    pixmap = QPixmap(size * scale, size * scale)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    QSvgRenderer(QByteArray(svg.encode())).render(painter)
+    painter.end()
+    return pixmap
+
+
+def svg_icon(name: str, color: str = COLORS["icon"], size: int = 24, checked: str = "") -> QIcon:
+    icon = QIcon(svg_pixmap(name, color, size))
+    if checked:
+        icon.addPixmap(svg_pixmap(name, checked, size), QIcon.Mode.Normal, QIcon.State.On)
+    return icon
+
+
+class VolumeSlider(QSlider):
+    """Jumps to wherever the track is clicked, and moves exactly one step per wheel notch."""
+
+    def __init__(self, parent=None):
+        super().__init__(Qt.Orientation.Horizontal, parent)
+        self.setSingleStep(1)
+        self.setPageStep(1)
+        self.wheel_rest = 0
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            option = QStyleOptionSlider()
+            self.initStyleOption(option)
+            style = self.style()
+            groove = style.subControlRect(QStyle.ComplexControl.CC_Slider, option,
+                                          QStyle.SubControl.SC_SliderGroove, self)
+            handle = style.subControlRect(QStyle.ComplexControl.CC_Slider, option,
+                                          QStyle.SubControl.SC_SliderHandle, self)
+            x = round(event.position().x())
+            if not handle.contains(x, round(event.position().y())):
+                span = groove.width() - handle.width()
+                offset = x - groove.x() - handle.width() // 2
+                self.setValue(QStyle.sliderValueFromPosition(self.minimum(), self.maximum(),
+                                                             offset, span, option.upsideDown))
+        # The handle is now under the pointer, so holding the button and moving drags it.
+        super().mousePressEvent(event)
+
+    def wheelEvent(self, event):
+        self.wheel_rest += event.angleDelta().y()
+        steps = int(self.wheel_rest / 120)  # touchpads send many small deltas
+        self.wheel_rest -= steps * 120
+        if steps:
+            self.setValue(self.value() + steps)
+        event.accept()
+
+
+class VolumeFlyout(QWidget):
+    """Hangs below the speaker icon.
+
+    A Qt popup would grab the mouse and keyboard while open, which blocks screenshot
+    tools such as Spectacle. This is a plain floating window instead, and the remote
+    window closes it on an outside click, Esc, or when the app loses focus.
+    """
+
+    def __init__(self, parent):
+        super().__init__(parent, Qt.WindowType.ToolTip)
+        self.setObjectName("flyout")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setFixedSize(320, 64)
+        self.mute_button = QToolButton(self, objectName="plain", checkable=True)
+        self.mute_button.setGeometry(10, 10, 44, 44)
+        self.mute_button.setIconSize(QSize(26, 26))
+        self.mute_button.setToolTip("Mute")
+        self.slider = VolumeSlider(self)
+        self.slider.setGeometry(62, 10, 190, 44)
+        self.label = QLabel("--", self)
+        self.label.setGeometry(258, 10, 50, 44)
+        self.label.setStyleSheet("font-size: 20px;")
+        self.label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+
+def fill_mode_menu(menu: QMenu, state: State, with_groups: bool = False):
+    """The receiver's own modes for the current input, the active one ticked."""
+    menu.clear()
+    for name in state.mode_options:
+        action = menu.addAction(name, lambda n=name: state.select_mode_option(n))
+        action.setCheckable(True)
+        action.setChecked(name == state.mode_label)
+    if not state.mode_options:
+        menu.addAction("No modes reported yet").setEnabled(False)
+    if with_groups:
+        menu.addSeparator()
+        for label, code in SOUND_MODES:
+            menu.addAction(label, lambda c=code: state.set_mode(c))
+
+
+class RemoteWindow(QWidget):
+    address_requested = pyqtSignal()
+
+    def __init__(self, state: State):
+        super().__init__()
+        self.state = state
+        self.zone_id = 1
+        self.pending_volume: int | None = None
+        self.more_menu: QMenu | None = None
+        self.saver: PositionSaver | None = None
+        self.setObjectName("remote")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setWindowTitle(APP_NAME)
+        self.setWindowIcon(app_icon())
+        self.setFixedSize(WINDOW_W, WINDOW_H)
+        self.setStyleSheet(STYLE)
+
+        self.volume_timer = QTimer(self, singleShot=True, interval=VOLUME_SEND_MS)
+        self.volume_timer.timeout.connect(self._flush_volume)
+        self.volume_hold = QTimer(self, singleShot=True, interval=VOLUME_HOLD_MS)
+        self.volume_hold.timeout.connect(self.refresh)  # catch up with anything held back
+
+        self._build_nav()
+        self.pages = QStackedWidget(self)
+        self.pages.setGeometry(0, NAV_H, WINDOW_W, BODY_H)
+        self.main_page = QWidget()
+        self.inputs_page = QWidget()
+        for page in (self.main_page, self.inputs_page):
+            self.pages.addWidget(page)
+        self._build_main_page()
+        self._build_inputs_page()
+        self._build_flyout()
+        self._build_bottom_bar()
+
+        state.changed.connect(self.refresh)
+        state.info_changed.connect(self.rebuild)
+        self.rebuild()
+
+    # Widget helpers. Coordinates below are window pixels measured from the design.
+    def _label(self, parent, text, x, y, w, h, px, weight=400, align=None) -> QLabel:
+        label = QLabel(text, parent)
+        label.setGeometry(x, y - NAV_H, w, h)
+        label.setStyleSheet(f"font-size: {px}px; font-weight: {weight};")
+        if align:
+            label.setAlignment(align)
+        return label
+
+    def _button(self, parent, text, x, y, w, h, on_click) -> QPushButton:
+        button = QPushButton(text, parent)
+        button.setGeometry(x, y - NAV_H, w, h)
+        button.clicked.connect(lambda: on_click())
+        return button
+
+    def _icon_button(self, parent, icon, cx, cy, size, on_click, tip="", color=COLORS["icon"]) -> QToolButton:
+        button = QToolButton(parent)
+        button.setGeometry(cx - size // 2, cy - size // 2, size, size)
+        button.setIcon(svg_icon(icon, color))
+        button.setIconSize(QSize(24, 24))
+        button.setToolTip(tip)
+        button.clicked.connect(lambda: on_click())
+        return button
+
+    def _build_nav(self):
+        nav = QWidget(self, objectName="nav")
+        nav.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        nav.setGeometry(0, 0, WINDOW_W, NAV_H)
+        self.page_buttons = []
+        for index, (icon, cx, tip) in enumerate((("home", 37, "Home"), ("grid", 104, "Zones and sources"))):
+            self.page_buttons.append(
+                self._icon_button(nav, icon, cx, 22, 44, lambda i=index: self.show_page(i), tip, "#ffffff"))
+        self.speaker_button = self._icon_button(nav, "speaker", 173, 22, 44, self.open_volume, "Volume", "#ffffff")
+        line = QWidget(nav, objectName="separator")
+        line.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        line.setGeometry(223, 11, 1, 22)
+        self.nav_shortcuts: dict[str, QToolButton] = {}
+        for icon, cx, code in (("disc", 273, "BD"), ("cable", 340, "SAT/CBL"), ("game", 409, "GAME1")):
+            self.nav_shortcuts[code] = self._icon_button(
+                nav, icon, cx, 22, 44, lambda c=code: self.state.set_source(self.zone_id, c), "", "#ffffff")
+        self.source_label = QLabel(nav)
+        self.source_label.setGeometry(440, 0, 180, NAV_H)
+        self.source_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.nav_more = self._icon_button(nav, "more", 656, 22, 44, lambda: self._popup_more(self.nav_more),
+                                          "More", "#ffffff")
+
+    def _build_main_page(self):
+        page = self.main_page
+        self.power_button = QToolButton(page, objectName="plain", checkable=True)
+        self.power_button.setGeometry(26, 72 - NAV_H, 46, 46)
+        self.power_button.setIcon(svg_icon("power", C["icon"], checked=C["accent_light"]))
+        self.power_button.setIconSize(QSize(42, 42))
+        self.power_button.setToolTip("Power")
+        self.power_button.clicked.connect(lambda on: self.state.set_power(self.zone_id, on))
+        self.title = self._label(page, "", 88, 62, 420, 34, 24)
+        self.zone_label = self._label(page, "Main", 88, 96, 420, 26, 18, 500)
+        self._button(page, "Option", 532, 66, 120, 32, lambda: self._send("MNOPT"))
+        self._button(page, "Info", 532, 106, 120, 32, lambda: self._send("MNINF"))
+
+        self._label(page, "Favorites", 38, 155, 200, 22, 14)
+        self.tiles: dict[str, QPushButton] = {}
+        for index, (code, label, icon) in enumerate(FAVORITES):
+            x, y = 44 + (index % 4) * 152, 186 + (index // 4) * 56
+            button = self._button(page, f"  {label}", x, y, 140, 44,
+                                  lambda c=code: self.state.set_source(self.zone_id, c))
+            button.setObjectName("tile")
+            button.setIcon(svg_icon(icon))
+            button.setIconSize(QSize(22, 22))
+            self.tiles[code] = button
+
+        self.main_only = QWidget(page)
+        self.main_only.setGeometry(0, 300 - NAV_H, WINDOW_W, WINDOW_H - BAR_H - 300)
+        area = self.main_only
+
+        def at(widget, x, y, w, h):
+            widget.setGeometry(x, y - 300, w, h)
+            return widget
+
+        at(QLabel("Sound Mode", area), 86, 315, 200, 22).setStyleSheet("font-size: 14px;")
+        for index, (label, code) in enumerate(MAIN_MODES):
+            button = at(QPushButton(label, area), 90 + index * 128, 344, 120, 32)
+            button.clicked.connect(lambda _c, c=code: self.state.set_mode(c))
+        # The current mode; clicking it lists every mode the receiver offers for this input.
+        self.mode_label = at(QPushButton(area, objectName="modepick"), 142, 424, 400, 32)
+        self.mode_label.setToolTip("Choose a sound mode")
+        self.mode_menu = QMenu(self.mode_label)
+        self.mode_menu.aboutToShow.connect(lambda: fill_mode_menu(self.mode_menu, self.state))
+        self.mode_label.setMenu(self.mode_menu)
+
+        for icon, code, column, row in (("up", "MNCUP", 1, 0), ("left", "MNCLT", 0, 1), ("square", "MNENT", 1, 1),
+                                        ("right", "MNCRT", 2, 1), ("down", "MNCDN", 1, 2)):
+            button = at(QToolButton(area, objectName="pad"), 35 + column * 44, 476 + row * 44, 45, 45)
+            button.setIcon(svg_icon(icon, C["text"]))
+            button.setIconSize(QSize(22, 22))
+            button.setToolTip("Enter" if code == "MNENT" else "")
+            button.clicked.connect(lambda _c, c=code: self._send(c))
+
+        for icon, cx, cy, tip, action in (("repeat", 35, 472, "Refresh status", self.state.requery),
+                                          ("gear", 167, 473, "Setup menu", self.state.toggle_setup_menu),
+                                          ("back", 167, 612, "Back", lambda: self._send("MNRTN"))):
+            button = self._icon_button(area, icon, cx, cy - 300, 30, action, tip, C["text"])
+            button.setObjectName("plain")
+
+        self.quick_buttons: list[QPushButton] = []
+        for number in range(1, 5):
+            button = at(QPushButton(f"Quick Select {number}", area), 532, 466 + (number - 1) * 40, 120, 32)
+            button.setCheckable(True)
+            button.setStyleSheet("font-size: 14px;")
+            button.clicked.connect(lambda _c, n=number: self.state.quick_select(n))
+            self.quick_buttons.append(button)
+
+    def _build_inputs_page(self):
+        self.input_group = QButtonGroup(self)
+        self.zone_row: list[QPushButton] = []
+        self.zone_power: dict[int, QToolButton] = {}
+        for text, y in (("Zones", 56), ("Sources", 133), ("Sound Mode", 331)):
+            self._label(self.inputs_page, text, 10, y, 200, 22, 15)
+        self.mode_tiles: list[QPushButton] = []
+        for index, (label, code) in enumerate(SOUND_MODES):
+            button = self._tile(label, "speaker", index, 356, lambda c=code: self.state.set_mode(c))
+            self.mode_tiles.append(button)
+
+    def _tile(self, label, icon, index, top, on_click) -> QPushButton:
+        button = self._button(self.inputs_page, f"  {label}", 16 + (index % 4) * 152,
+                              top + (index // 4) * 52, 140, 44, on_click)
+        button.setObjectName("tile")
+        button.setIcon(svg_icon(icon, checked="#ffffff"))
+        button.setIconSize(QSize(22, 22))
+        button.show()
+        return button
+
+    def _build_flyout(self):
+        self.flyout = VolumeFlyout(self)
+        self.mute_button = self.flyout.mute_button
+        self.slider = self.flyout.slider
+        self.volume_label = self.flyout.label
+        self.mute_button.clicked.connect(lambda: self.state.toggle_mute(self.zone_id))
+        self.slider.valueChanged.connect(self._on_slider)
+        QGuiApplication.instance().focusWindowChanged.connect(self._on_focus_window)
+
+    def open_volume(self):
+        """The speaker icon opens the flyout, or closes it when it is already open."""
+        if self.flyout.isVisible():
+            self.close_volume()
+            return
+        self.refresh()
+        button = self.speaker_button
+        self.flyout.move(button.mapToGlobal(button.rect().bottomLeft()))
+        self.flyout.show()
+        QApplication.instance().installEventFilter(self)
+
+    def close_volume(self):
+        QApplication.instance().removeEventFilter(self)
+        self.flyout.hide()
+
+    def eventFilter(self, watched, event):
+        """While the flyout is open: close it on clicks elsewhere; Esc and arrows act on it."""
+        if self.flyout.isVisible():
+            kind = event.type()
+            if kind == QEvent.Type.MouseButtonPress and isinstance(watched, QWidget):
+                if watched.window() is not self.flyout and watched is not self.speaker_button:
+                    self.close_volume()
+            elif kind == QEvent.Type.KeyPress and isinstance(watched, QWidget):
+                key = event.key()
+                if key == Qt.Key.Key_Escape:
+                    self.close_volume()
+                    return True
+                steps = {Qt.Key.Key_Right: 1, Qt.Key.Key_Up: 1, Qt.Key.Key_Left: -1, Qt.Key.Key_Down: -1}
+                if key in steps and self.slider.isEnabled():
+                    self.slider.setValue(self.slider.value() + steps[key])
+                    return True
+        return super().eventFilter(watched, event)
+
+    def _on_focus_window(self, window):
+        # Focus left the app (another app was clicked): close like a popup would.
+        if window is None and self.flyout.isVisible():
+            self.close_volume()
+
+    def _build_bottom_bar(self):
+        bar = self.bar = QWidget(self, objectName="bar")
+        bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        bar.setGeometry(0, WINDOW_H - BAR_H, WINDOW_W, BAR_H)
+        self._icon_button(bar, "receiver", 394, 24, 44, self.state.receiver.reconnect, "Reconnect to the receiver")
+        self.zone_menu_button = self._icon_button(bar, "tower", 462, 24, 44, self._popup_zones, "Zone")
+        self._icon_button(bar, "cast", 530, 24, 44, lambda: self.state.set_source(self.zone_id, "NET"), "HEOS Music")
+        self._icon_button(bar, "gear", 598, 24, 44, self.address_requested.emit, "Receiver address")
+        self.bar_more = self._icon_button(bar, "more", 656, 24, 44, lambda: self._popup_more(self.bar_more), "More")
+
+    def _send(self, message: str):
+        self.state.receiver.send(message)
+
+    def show_page(self, index: int):
+        self.pages.setCurrentIndex(index)
+        self.bar.setVisible(index == 0)  # the design has no bottom bar on the second page
+
+    def _popup_more(self, anchor):
+        if self.more_menu:
+            self.more_menu.popup(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+
+    def _popup_zones(self):
+        menu = QMenu(self)
+        for zone in self.state.info.zones:
+            action = menu.addAction(zone.name, lambda z=zone.id: self.set_zone(z))
+            action.setCheckable(True)
+            action.setChecked(zone.id == self.zone_id)
+        menu.popup(self.zone_menu_button.mapToGlobal(self.zone_menu_button.rect().topLeft()))
+
+    @staticmethod
+    def _delete(widgets):
+        for widget in widgets:
+            widget.setParent(None)
+            widget.deleteLater()
+
+    def rebuild(self):
+        """Refresh everything that depends on what the receiver says it has."""
+        info = self.state.info
+        self.title.setText(info.model or "Searching for receiver…")
+        if self.zone_id not in [z.id for z in info.zones]:
+            self.zone_id = 1
+
+        # Favourite tiles and shortcuts carry the receiver's own input names.
+        for code, tile in self.tiles.items():
+            tile.setText(f"  {self.state.source_label(code)}")
+        for code, button in self.nav_shortcuts.items():
+            button.setToolTip(self.state.source_label(code))
+
+        self._delete(self.zone_row + list(self.zone_power.values()))
+        self.zone_row, self.zone_power = [], {}
+        for index, zone in enumerate(info.zones):
+            x = 16 + index * 172
+            button = self._button(self.inputs_page, zone.name, x, 82, 120, 32,
+                                  lambda z=zone.id: self.set_zone(z))
+            button.setCheckable(True)
+            button.setProperty("zone", zone.id)
+            button.show()
+            self.zone_row.append(button)
+            power = self._icon_button(self.inputs_page, "power", x + 140, 98 - NAV_H, 34, lambda: None,
+                                      f"{zone.name} power", C["icon"])
+            power.setObjectName("plain")
+            power.setCheckable(True)
+            power.setIcon(svg_icon("power", C["text_dim"], checked=C["accent_light"]))
+            power.clicked.connect(lambda on, z=zone.id: self.state.set_power(z, on))
+            power.show()
+            self.zone_power[zone.id] = power
+
+        self._rebuild_inputs()
+        self.refresh()
+
+    def _rebuild_inputs(self):
+        buttons = self.input_group.buttons()
+        for button in buttons:
+            self.input_group.removeButton(button)
+        self._delete(buttons)
+        bit = 1 << (self.zone_id - 1)
+        selectors = [s for s in self.state.info.selectors if s.zones & bit][:12]  # three rows fit
+        for index, selector in enumerate(selectors):
+            button = self._tile(selector.name, SOURCE_ICONS.get(selector.id, "aux"), index, 156,
+                                lambda s=selector.id: self.state.set_source(self.zone_id, s))
+            button.setCheckable(True)
+            button.setProperty("selector", selector.id)
+            self.input_group.addButton(button)
+
+    def set_zone(self, zone_id: int):
+        self.zone_id = zone_id
+        self.pending_volume = None
+        self.volume_timer.stop()
+        self.volume_hold.stop()
+        self._rebuild_inputs()
+        self.refresh()
+
+    def _on_slider(self, value: int):
+        raw = value * 2  # one slider step is always 1.0
+        self.pending_volume = raw
+        self.volume_hold.start()
+        self.volume_label.setText(self.state.format_volume(raw))
+        if not self.volume_timer.isActive():
+            self.volume_timer.start()
+
+    def _flush_volume(self):
+        if self.pending_volume is not None:
+            self.state.set_volume(self.zone_id, self.pending_volume)
+            self.pending_volume = None
+
+    def refresh(self):
+        state, zone_id = self.state, self.zone_id
+        zone = state.zone(zone_id)
+        online = state.online
+        on = online and state.power.get(zone_id, False)
+        main_on = online and state.power.get(1, False)
+
+        self.power_button.setEnabled(online)
+        self.power_button.setChecked(on)
+        self.zone_label.setText(zone.name if zone else "Main")
+        if not online:
+            self.title.setText(state.info.model or "Searching for receiver…")
+        if not online:
+            self.source_label.setText("Not connected")
+        elif not on:
+            self.source_label.setText("Standby")
+        else:
+            self.source_label.setText(state.source_name(zone_id))
+
+        in_use = {canonical_source(s.id) for s in state.info.selectors}
+        for code, tile in self.tiles.items():
+            tile.setEnabled(on and canonical_source(code) in in_use)
+        for code, button in self.nav_shortcuts.items():
+            button.setEnabled(on)
+
+        raw = state.volume.get(zone_id)
+        self.slider.setEnabled(on and raw is not None)
+        self.mute_button.setEnabled(on)
+        muted = state.muted.get(zone_id, False)
+        self.mute_button.setChecked(muted)
+        self.mute_button.setIcon(svg_icon("mute" if muted else "speaker"))
+        if zone and zone.vol_max and self.slider.maximum() != zone.vol_max:
+            self.slider.blockSignals(True)
+            self.slider.setMaximum(zone.vol_max)
+            self.slider.blockSignals(False)
+        busy = (self.slider.isSliderDown() or self.volume_hold.isActive()
+                or self.pending_volume is not None)
+        if raw is None:
+            self.volume_label.setText("--")
+        elif not busy:
+            self.slider.blockSignals(True)
+            self.slider.setValue(raw // 2)
+            self.slider.blockSignals(False)
+            self.volume_label.setText(state.format_volume(raw))
+
+        for button in self.zone_row:
+            button.setChecked(button.property("zone") == zone_id)
+        for button in self.input_group.buttons():
+            button.setEnabled(on)
+            button.setChecked(state.same_source(zone_id, button.property("selector")))
+        for zone_key, power in self.zone_power.items():
+            power.setEnabled(online)
+            power.setChecked(online and state.power.get(zone_key, False))
+        for button in self.mode_tiles:
+            button.setEnabled(zone_id == 1 and main_on)
+        for number, button in enumerate(self.quick_buttons, start=1):
+            button.setChecked(state.quick == number)
+
+        self.main_only.setEnabled(zone_id == 1 and main_on)
+        self.mode_label.setText(state.mode_name())
+
+    def setVisible(self, visible: bool):
+        if visible and not self.isVisible() and self.saver:
+            self.saver.place(self)
+        super().setVisible(visible)
+
+    def _leave(self, then):
+        """Run then() once the position is safely stored."""
+        if self.saver and self.isVisible():
+            self.saver.capture(self.pos(), then)
+        else:
+            then()
+
+    def quit(self):
+        self._leave(QApplication.quit)
+
+    def toggle(self):
+        if self.isVisible() and self.isActiveWindow():
+            self._leave(self.hide)
+        else:
+            self.show()
+            self.raise_()
+            self.activateWindow()
+
+    def hideEvent(self, event):
+        self.close_volume()
+        super().hideEvent(event)
+
+    def closeEvent(self, event):
+        event.ignore()
+        self._leave(self.hide)
+
+
+# --- tray ---------------------------------------------------------------------
+
+class Tray(QObject):
+    def __init__(self, state: State, window: RemoteWindow, on_address, parent=None):
+        super().__init__(parent)
+        self.state, self.window = state, window
+        self.look = None
+        self.icon = QSystemTrayIcon(self)
+        self.icon.activated.connect(self._on_activated)
+
+        self.menu = QMenu()
+        self.show_action = self.menu.addAction("Show remote", window.toggle)
+        self.menu.addSeparator()
+        self.power_action = self.menu.addAction("Power")
+        self.power_action.setCheckable(True)
+        self.power_action.triggered.connect(lambda on: state.set_power(1, on))
+        self.mute_action = self.menu.addAction("Mute")
+        self.mute_action.setCheckable(True)
+        self.mute_action.triggered.connect(lambda: state.toggle_mute(1))
+        self.input_menu = self.menu.addMenu("Input")
+        self.mode_menu = self.menu.addMenu("Sound mode")
+        self.mode_menu.aboutToShow.connect(lambda: fill_mode_menu(self.mode_menu, state, with_groups=True))
+        fill_mode_menu(self.mode_menu, state, with_groups=True)
+        self.quick_menu = self.menu.addMenu("Quick Select")
+        for number in range(1, 5):
+            self.quick_menu.addAction(f"Quick Select {number}", lambda n=number: state.quick_select(n))
+        self.dimmer_action = self.menu.addAction("Display dimmer", lambda: state.receiver.send("DIM SEL"))
+        self.input_actions = QActionGroup(self)
+        self.menu.addSeparator()
+        self.menu.addAction("Receiver address…", on_address)
+        self.menu.addAction("Quit", window.quit)
+        self.icon.setContextMenu(self.menu)
+
+        state.changed.connect(self.refresh)
+        state.info_changed.connect(self.rebuild)
+        self.refresh()
+        self.icon.show()
+
+    def rebuild(self):
+        self.input_menu.clear()
+        for action in self.input_actions.actions():
+            self.input_actions.removeAction(action)
+        for selector in self.state.info.selectors:
+            if selector.zones & 1:
+                action = QAction(selector.name, self, checkable=True)
+                action.setData(selector.id)
+                action.triggered.connect(lambda _c, s=selector.id: self.state.set_source(1, s))
+                self.input_actions.addAction(action)
+                self.input_menu.addAction(action)
+        self.refresh()
+
+    def _on_activated(self, reason):
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            self.window.toggle()
+        elif reason == QSystemTrayIcon.ActivationReason.MiddleClick:
+            self.state.toggle_mute(1)
+
+    def refresh(self):
+        state = self.state
+        on = state.online and state.power.get(1, False)
+        muted = state.muted.get(1, False)
+
+        # The tray uses art/denon-remote-tray.svg, drawn for its small size; the tooltip carries the state.
+        if not state.online:
+            text = "Not connected"
+        elif not on:
+            text = f"{state.info.model or 'Receiver'}: standby"
+        else:
+            volume = "muted" if muted else state.format_volume(state.volume.get(1))
+            text = f"{state.info.model}\n{state.source_name()} · {volume}\n{state.mode_name()}"
+        if self.look is None:
+            self.look = app_icon(path=TRAY_ICON_PATH)
+            self.icon.setIcon(self.look)
+        self.icon.setToolTip(text)
+
+        self.power_action.setEnabled(state.online)
+        self.power_action.setChecked(on)
+        for item in (self.mute_action, self.input_menu, self.mode_menu, self.quick_menu, self.dimmer_action):
+            item.setEnabled(on)
+        self.mute_action.setChecked(muted)
+        for action in self.input_actions.actions():
+            action.setChecked(state.same_source(1, action.data()))
+
+
+# --- app ----------------------------------------------------------------------
+
+def load_config() -> dict:
+    path = CONFIG_PATH if CONFIG_PATH.exists() else OLD_CONFIG_PATH
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_config(config: dict):
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_PATH.write_text(json.dumps(config, indent=2) + "\n")
+
+
+class App(QObject):
+    def __init__(self, host: str, port: int, show: bool):
+        super().__init__()
+        self.config = load_config()
+        pinned = bool(host)
+        self.receiver = Receiver(host or self.config.get("host", ""), port, self)
+        self.state = State(self.receiver, self)
+        self.state.device_info.connect(self._remember_device)
+        self.window = RemoteWindow(self.state)
+        self.window.saver = PositionSaver(self.config.get("window"), self.store_position, self)
+        self.tray = Tray(self.state, self.window, self.ask_address, self)
+        self.window.more_menu = self.tray.menu
+        self.window.address_requested.connect(self.ask_address)
+
+        # Keep looking while offline, so a new DHCP address is picked up by itself.
+        self.discovery = Discovery(self)
+        self.discovery.found.connect(self.on_found)
+        self.scan = QTimer(self, interval=RECONNECT_MS * 2)
+        self.scan.timeout.connect(self._scan_tick)
+        if not pinned:
+            self.scan.start()
+            self.discovery.probe()
+        self.receiver.connect_now()
+        if show:
+            self.window.show()
+
+    def _scan_tick(self):
+        if not self.receiver.online:
+            self.discovery.probe()
+
+    def on_found(self, host: str):
+        if self.receiver.online or host == self.receiver.host and self.receiver.socket.state() != \
+                QAbstractSocket.SocketState.UnconnectedState:
+            return
+        saved_mac = self.config.get("mac")
+        if not saved_mac:
+            self._use_host(host)
+            return
+
+        def check(info: dict):  # only follow the receiver we already know
+            if info.get("mac", "").upper() == saved_mac.upper() and not self.receiver.online:
+                self._use_host(host)
+        fetch_device_info(self.state.network, host, check)
+
+    def _use_host(self, host: str):
+        self.config["host"] = host
+        save_config(self.config)
+        self.receiver.set_host(host)
+
+    def _remember_device(self, info: dict):
+        changed = False
+        for key in ("model", "mac"):
+            if info.get(key) and self.config.get(key) != info[key]:
+                self.config[key] = info[key]
+                changed = True
+        if self.config.get("host") != self.receiver.host:
+            self.config["host"] = self.receiver.host
+            changed = True
+        if changed:
+            save_config(self.config)
+
+    def store_position(self, position: list[int]):
+        self.config["window"] = position
+        save_config(self.config)
+
+    def ask_address(self):
+        host, ok = QInputDialog.getText(self.window, APP_NAME, "Receiver IP address or hostname:",
+                                        text=self.receiver.host)
+        host = host.strip()
+        if ok and host:
+            self.config.pop("mac", None)  # a manual choice replaces the remembered receiver
+            self.config.pop("model", None)
+            self._use_host(host)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--host", default="", help="receiver address (default: find it automatically)")
+    parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--show", action="store_true", help="open the remote at startup")
+    args = parser.parse_args()
+
+    QApplication.setDesktopFileName(APP_ID)
+    application = QApplication(sys.argv[:1])
+    application.setApplicationName(APP_ID)
+    application.setApplicationDisplayName(APP_NAME)
+    application.setQuitOnLastWindowClosed(False)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    runtime = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation)
+    lock = QLockFile(os.path.join(runtime, "denonremote.lock"))
+    lock.setStaleLockTime(0)
+    if not lock.tryLock(0):
+        print(f"{APP_NAME} is already running.", file=sys.stderr)
+        return 0
+
+    app = App(args.host, args.port, args.show)
+    code = application.exec()
+    del app
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,63 @@
+# Requirements of Denon Remote
+
+What the program must do. Written from the app as it works at version 0.0.17, plus the goals the owner set.
+
+## 1. Purpose
+
+1. Denon Remote is a remote control for Denon AV receivers that lives in the system tray of the desktop.
+2. It talks to the receiver over the network with the Denon control protocol (TCP port 23), and reads the model, the
+   MAC address and the zones from the receiver's web interface (port 8080, `Deviceinfo.xml`).
+3. Everything the remote shows (the inputs in use and their names, the zones, the sound modes, the volume limit) comes
+   from the receiver itself; nothing is typed in by the user.
+
+## 2. Finding the receiver
+
+1. Without an address, the app finds the receiver on the local network by itself (SSDP) and keeps looking while it is
+   offline, so a new DHCP address is picked up without the user doing anything.
+2. Once a receiver is known, the app remembers its MAC address and only follows that receiver, never another Denon on
+   the same network.
+3. The user can type an IP address or host name (tray menu "Receiver address…", or the gear in the remote's zone bar);
+   that choice replaces the remembered receiver.
+4. `--host` on the command line pins the address; `--port` sets the port; `--show` opens the remote at startup.
+5. When the link is lost the app says so ("Not connected"), reconnects by itself and restores the state.
+
+## 3. The tray icon
+
+1. Left click shows or hides the remote. Middle click toggles mute. Right click opens the quick menu.
+2. The tooltip carries the state (input, volume, mute); the icon shows when the receiver is muted.
+3. The quick menu holds: Show remote, Power, Mute, the inputs, Sound mode (the receiver's list and the mode groups),
+   Quick Select 1–4, Display dimmer, Receiver address…, Quit.
+
+## 4. The remote window
+
+1. A home page with the receiver's model, the current input, the volume, the sound mode, power and mute, the inputs
+   as tiles with the receiver's own names, the menu keys (arrows, Enter, Back), Refresh status and the Setup menu.
+2. A second page with all zones and all inputs.
+3. Volume: a slider that jumps to where the track is clicked, moves one whole step per wheel notch, shows half steps,
+   and sends a drag in throttled steps ending on the final value. It shows dB when the receiver uses dB. The volume
+   limit comes from the receiver.
+4. Sound modes: Movie, Music, Game, Pure (Pure Direct) and the receiver's full list for the current input, the active
+   mode ticked. A mode is reached by a direct command where the receiver accepts one, otherwise by stepping.
+5. Zones: Zone 2 (and further zones the receiver reports) with their own power, input and volume; switching zone off
+   leaves the main zone on.
+6. Esc closes the volume flyout; clicks elsewhere close it.
+
+## 5. Behaviour
+
+1. Commands to the receiver are paced, so the receiver never drops one.
+2. At startup the app only asks; it never changes anything on the receiver by itself.
+3. Only one copy runs at a time; a second start says so and quits.
+4. The window keeps its position across hides and logins, on X11 and on KDE Wayland. On X11 the app stores and
+   restores the position itself; on KDE Wayland it stores it in a KWin window rule, which the app creates itself when
+   it is missing.
+5. "Start at login" in the tray menu, off by default, lets the user choose whether the app starts when they log in.
+6. The settings (address, MAC, model, window position) live in the user's configuration folder; settings from the
+   earlier name "DenRemote" are read when no new ones exist.
+
+## 6. Platforms and installation
+
+1. Linux: Debian and Ubuntu families (`.deb`) and Red Hat families such as Fedora and openSUSE (`.rpm`), on X11 and
+   on Wayland. The packages carry their own Python and Qt, so the user installs nothing else.
+2. `install.sh` keeps working as the older way to install for the current user, on the system's own Python and
+   PySide6.
+3. Windows 10 and Windows 11: planned, after the Linux packages.

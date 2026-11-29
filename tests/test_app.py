@@ -1,0 +1,259 @@
+"""Drives the real DenonRemote UI headless against the simulated Denon receiver.
+
+Run from the project folder:  python3 -u tests/test_app.py
+"""
+import os
+import sys
+import tempfile
+import time
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
+sys.path.insert(0, ".")
+sys.path.insert(0, "tests")
+from PyQt6.QtCore import QPoint, QPointF, Qt  # noqa: E402
+from PyQt6.QtGui import QWheelEvent  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QPushButton  # noqa: E402
+
+import denon_remote as o  # noqa: E402
+from fake_receiver import Fake  # noqa: E402
+
+o.RECONNECT_MS = 200
+app = QApplication([])
+fails = []
+
+
+def spin(ms=300):
+    QTest.qWait(ms)
+
+
+def until(condition, ms=3000):
+    end = time.time() + ms / 1000
+    while time.time() < end:
+        if condition():
+            return True
+        spin(20)
+    return False
+
+
+def check(name, ok):
+    print(("ok   " if ok else "FAIL ") + name)
+    if not ok:
+        fails.append(name)
+
+
+# --- protocol helpers ---------------------------------------------------------
+p = o.LineParser()
+check("split lines across reads", p.feed(b"PWON\rMV5") == ["PWON"] and p.feed(b"05\r") == ["MV505"])
+check("volume parse", o.parse_volume("50") == 100 and o.parse_volume("505") == 101 and o.parse_volume("x") is None)
+check("volume command", o.volume_command(100) == "50" and o.volume_command(101) == "505" and o.volume_command(9) == "045")
+check("device info", o.parse_device_info("<a><ModelName>AVC-X3900H</ModelName><MacAddress>00AA</MacAddress></a>")
+      == {"model": "AVC-X3900H", "mac": "00AA"})
+
+f = Fake()
+o.INFO_PORT = f.http_port
+a = o.App("127.0.0.1", f.port, True)
+w, s = a.window, a.state
+
+# --- startup ------------------------------------------------------------------
+check("model from Deviceinfo.xml", until(lambda: s.info.model == "AVC-X3900H"))
+check("reads state", until(lambda: s.volume.get(1) == 100 and s.source.get(1) == "SAT/CBL" and s.power.get(1)))
+check("startup sends only queries", all(m.endswith("?") for m in f.commands))
+gaps = [round(b - a_, 3) for (a_, _), (b, _) in zip(f.received, f.received[1:])]
+check(f"commands are paced (smallest gap {min(gaps)}s)", min(gaps) >= 0.045)
+check("inputs in use, with receiver's names", until(lambda: [x.name for x in s.info.selectors][:4]
+                                                    == ["Blu-ray", "TV Audio", "SHIELD", "Media Player"]))
+check("deleted input left out", "DVD" not in [x.id for x in s.info.selectors])
+check("NET named HEOS Music", until(lambda: any(x.id == "NET" and x.name == "HEOS Music" for x in s.info.selectors)))
+check("zone 2 found", [z.name for z in s.info.zones] == ["Main", "Zone 2"])
+check("volume limit from receiver", w.slider.maximum() == 80 and w.slider.value() == 50)
+check("volume label", w.volume_label.text() == "50")
+check("top bar shows renamed input", w.source_label.text() == "SHIELD")
+check("favorite tile uses receiver name", w.tiles["SAT/CBL"].text().strip() == "SHIELD")
+check("mode label from receiver", until(lambda: w.mode_label.text() == "Dolby Atmos/DSurr"))
+check("tooltip", "SHIELD" in a.tray.icon.toolTip() and "AVC-X3900H" in a.tray.icon.toolTip())
+check("mac remembered", until(lambda: o.load_config().get("mac") == "000678E95350"))
+# --- inputs -------------------------------------------------------------------
+w.tiles["BD"].click()
+check("input change", until(lambda: f.state["SI"] == "BD" and s.source.get(1) == "BD"))
+check("top bar follows", w.source_label.text() == "Blu-ray")
+f.received.clear()
+w.tiles["GAME1"].click()
+check("GAME1 falls back to GAME", until(lambda: f.state["SI"] == "GAME", 4000)
+      and f.commands.index("SIGAME1") < f.commands.index("SIGAME"))
+w.show_page(1)
+tiles = {b.text().strip(): b for b in w.input_group.buttons()}
+check("Game highlighted although receiver says GAME", until(lambda: tiles["Game"].isChecked()))
+check("all inputs on second page", list(tiles) == ["Blu-ray", "TV Audio", "SHIELD", "Media Player", "Game",
+                                                     "AUX1", "CD", "AUX2", "Phono", "Tuner", "HEOS Music"])
+w.grab().save(os.environ.get("PAGE_PNG", "/dev/null.png"))
+w.show_page(0)
+w.nav_shortcuts["SAT/CBL"].click()
+check("top bar shortcut", until(lambda: f.state["SI"] == "SAT/CBL"))
+
+# --- volume -------------------------------------------------------------------
+w.open_volume()
+f.received.clear()
+for v in range(50, 60):
+    w.slider.setValue(v)
+    spin(20)
+check("drag ends on final value", until(lambda: f.state["MV"] == "59"))
+n = sum(m.startswith("MV") for m in f.commands)
+check(f"drag throttled ({n} sends for 9 moves)", 1 <= n <= 6)
+spin(o.VOLUME_HOLD_MS + 100)
+f.push("MV505")
+check("half step shown", until(lambda: w.volume_label.text() == "50.5"))
+
+
+def notch(delta):
+    w.slider.wheelEvent(QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(0, 0), QPoint(0, delta),
+                                    Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                                    Qt.ScrollPhase.NoScrollPhase, False))
+
+
+notch(120)
+check("wheel notch +1 whole step", until(lambda: f.state["MV"] == "51"))
+spin(o.VOLUME_HOLD_MS + 100)
+QTest.mouseClick(w.slider, Qt.MouseButton.LeftButton, pos=QPoint(w.slider.width() // 2, w.slider.height() // 2))
+check("track click jumps", abs(w.slider.value() - 40) <= 2 and until(lambda: f.state["MV"] in ("38", "39", "40", "41", "42")))
+spin(o.VOLUME_HOLD_MS + 100)
+f.push("MV50")
+until(lambda: w.slider.value() == 50)
+w.mute_button.click()
+check("mute", until(lambda: f.state["MU"] == "ON" and s.muted.get(1)))
+check("tray shows muted", "muted" in a.tray.icon.toolTip())
+a.tray._on_activated(o.QSystemTrayIcon.ActivationReason.MiddleClick)
+check("middle click unmutes", until(lambda: f.state["MU"] == "OFF"))
+QTest.keyClick(w, Qt.Key.Key_Escape)
+check("esc closes flyout", not w.flyout.isVisible())
+
+# --- relative (dB) volume display ---------------------------------------------
+f.push("SSVCTZMADIS REL")
+check("dB display when receiver uses it", until(lambda: s.format_volume(100) == "-30.0 dB"))
+f.push("SSVCTZMADIS ABS")
+until(lambda: not s.relative)
+
+# --- sound modes, quick select, menu keys -------------------------------------
+f.received.clear()
+mode_buttons = {b.text(): b for b in w.main_only.findChildren(QPushButton) if b.text() in ("Movie", "Music", "Game", "Pure")}
+mode_buttons["Music"].click()
+check("Music mode", until(lambda: "MSMUSIC" in f.commands))
+check("mode label updates", until(lambda: w.mode_label.text() == "Stereo"))
+mode_buttons["Pure"].click()
+check("Pure sends Pure Direct", until(lambda: "MSPURE DIRECT" in f.commands))
+check("mode name without receiver description", until(lambda: w.mode_label.text() == "Pure Direct"))
+mode_buttons["Game"].click()
+check("mode label from OPSMLALL", until(lambda: w.mode_label.text() == "Game Surround"))
+w.mode_tiles[6].click()
+check("Multi Ch Stereo tile", until(lambda: "MSMCH STEREO" in f.commands))
+w.quick_buttons[1].click()
+check("quick select 2", until(lambda: f.state["QUICK"] == "2" and w.quick_buttons[1].isChecked()))
+check("only one quick select lit", not w.quick_buttons[0].isChecked())
+f.received.clear()
+for b in w.main_only.findChildren(o.QToolButton):
+    if b.objectName() == "pad":
+        b.click()
+for b in w.main_page.findChildren(QPushButton):
+    if b.text() in ("Option", "Info"):
+        b.click()
+for b in w.main_only.findChildren(o.QToolButton):
+    if b.toolTip() == "Back":
+        b.click()
+spin(600)
+check("menu keys", {"MNCUP", "MNCDN", "MNCLT", "MNCRT", "MNENT", "MNOPT", "MNINF", "MNRTN"} <= set(f.commands))
+[b for b in w.main_only.findChildren(o.QToolButton) if b.toolTip() == "Setup menu"][0].click()
+check("setup menu opens", until(lambda: f.state["MNMEN"] == "ON" and s.menu_open))
+[b for b in w.main_only.findChildren(o.QToolButton) if b.toolTip() == "Setup menu"][0].click()
+check("setup menu closes", until(lambda: f.state["MNMEN"] == "OFF"))
+
+# --- picking from the receiver's own sound mode list -----------------------------
+mode_buttons["Movie"].click()
+check("back to Dolby Atmos/DSurr", until(lambda: w.mode_label.text() == "Dolby Atmos/DSurr"))
+check("receiver's mode list known", until(lambda: s.mode_options == [n for n, _ in __import__("fake_receiver").MODE_LIST]))
+o.fill_mode_menu(w.mode_menu, s)
+items = {x.text(): x for x in w.mode_menu.actions()}
+check("menu lists the receiver's modes", list(items)[:3] == ["Stereo", "Dolby Audio - Dolby Digital Plus", "Dolby Atmos/DSurr"])
+check("current mode ticked", items["Dolby Atmos/DSurr"].isChecked() and not items["Stereo"].isChecked())
+f.received.clear()
+items["Dolby Audio - Dolby Digital Plus"].trigger()
+check("Dolby variant reached by stepping", until(lambda: w.mode_label.text() == "Dolby Audio - Dolby Digital Plus" and s._mode_target is None, 8000))
+check("one step left", [m for m in f.commands if m.startswith("MS")] == ["MSLEFT"])
+f.received.clear()
+s.select_mode_option("Mono Movie")
+check("direct command for Mono Movie", until(lambda: w.mode_label.text() == "Mono Movie" and s._mode_target is None, 8000)
+      and [m for m in f.commands if m.startswith("MS")] == ["MSMONO MOVIE"])
+f.received.clear()
+s.select_mode_option("Dolby Atmos/DSurr")
+check("long way back by steps", until(lambda: w.mode_label.text() == "Dolby Atmos/DSurr" and s._mode_target is None, 12000)
+      and [m for m in f.commands if m.startswith("MS")] == ["MSLEFT"] * 4)
+f.ignore = {"AURO2DSURR"}
+f.received.clear()
+s.select_mode_option("AURO Surround")
+check("falls back to steps when a direct command is refused", until(lambda: w.mode_label.text() == "AURO Surround" and s._mode_target is None, 15000)
+      and [m for m in f.commands if m.startswith("MS")] == ["MSAURO2DSURR", "MSRIGHT", "MSRIGHT"])
+f.ignore = set()
+spin(o.LIST_QUERY_MS + 400)
+s.select_mode_option("Nonexistent mode")
+check("unknown entry ignored", s._mode_target is None)
+mode_buttons["Movie"].click()
+until(lambda: w.mode_label.text() == "Dolby Atmos/DSurr")
+a.tray.mode_menu.aboutToShow.emit()
+tray_modes = [x.text() for x in a.tray.mode_menu.actions() if x.text()]
+check("tray menu has the list and the groups", tray_modes[:2] == ["Stereo", "Dolby Audio - Dolby Digital Plus"]
+      and "Pure Direct" in tray_modes and "Auto" in tray_modes)
+w.grab().save(os.environ.get("MAIN_PNG", "/dev/null.png"))
+
+# --- zone 2 -------------------------------------------------------------------
+w.set_zone(2)
+names = [b.text().strip() for b in w.input_group.buttons()]
+check("zone 2 offers Source", "Source" in names)
+check("zone 2 label", w.zone_label.text() == "Zone 2")
+check("zone 2 volume", w.slider.value() == 40)
+f.received.clear()
+w.slider.setValue(30)
+check("zone 2 volume command", until(lambda: f.state["Z2MV"] == "30"))
+spin(o.VOLUME_HOLD_MS + 100)
+[b for b in w.input_group.buttons() if b.text().strip() == "CD"][0].click()
+check("zone 2 input", until(lambda: f.state["Z2SI"] == "CD" and s.source.get(2) == "CD"))
+w.zone_power[2].click()
+check("zone 2 off", until(lambda: f.state["Z2"] == "OFF" and not s.power.get(2)))
+check("main stays on", f.state["ZM"] == "ON")
+check("zone 2 off disables slider", not w.slider.isEnabled())
+w.zone_power[2].click()
+until(lambda: s.power.get(2))
+w.set_zone(1)
+check("back on main", w.slider.value() == 50)
+
+# --- tray ---------------------------------------------------------------------
+[x for x in a.tray.input_menu.actions() if x.text() == "Phono"][0].trigger()
+check("tray input", until(lambda: f.state["SI"] == "PHONO"))
+[x for x in a.tray.quick_menu.actions() if x.text() == "Quick Select 3"][0].trigger()
+check("tray quick select", until(lambda: f.state["QUICK"] == "3"))
+a.tray.power_action.trigger()
+check("tray power off main zone", until(lambda: f.state["ZM"] == "OFF" and not s.power.get(1)))
+check("standby shown", w.source_label.text() == "Standby" and not w.tiles["BD"].isEnabled())
+check("zone 2 keeps running", f.state["Z2"] == "ON")
+a.tray.power_action.trigger()
+until(lambda: s.power.get(1))
+
+# --- link loss and recovery ---------------------------------------------------
+f.drop()
+check("notices lost link", until(lambda: not s.online) and "Not connected" in a.tray.icon.toolTip())
+check("reconnects", until(lambda: s.online and f.clients))
+check("state restored", until(lambda: s.volume.get(1) == 100))
+
+# --- robustness ---------------------------------------------------------------
+for junk in ("MV", "MVxx", "SSFUN", "SSSODGARBAGE", "OPSML x", "Z2", "Z2CVFL 50", "ÿÿ", "MSQUICKx"):
+    s._on_message(junk)
+check("survives odd messages", s.volume.get(1) == 100 and s.source.get(2) == "CD")
+
+# --- X11 position -------------------------------------------------------------
+saver = o.PositionSaver(None, a.store_position)
+saver.x11, saver.enabled = True, False
+saved = []
+saver.capture(QPoint(12, 34), lambda: saved.append(1))
+check("x11 stores position", saved == [1] and o.load_config().get("window") == [12, 34])
+
+print("FAILED" if fails else "ALL PASSED", fails)
+os._exit(1 if fails else 0)
