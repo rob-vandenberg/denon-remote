@@ -51,7 +51,7 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
 
 1. Commands to the receiver are paced, so the receiver never drops one.
 2. At startup the app only asks; it never changes anything on the receiver by itself.
-3. Only one copy runs at a time; a second start says so and quits.
+3. Only one copy runs at a time; a second start brings the running copy's window to the front and quits.
 4. The window keeps its position across hides and logins, on X11, on KDE Wayland and on Windows. On X11 and Windows
    the app stores and restores the position itself; on KDE Wayland it stores it in a KWin window rule, which the app creates itself when
    it is missing.

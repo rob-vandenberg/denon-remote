@@ -21,9 +21,10 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 0.0.30"
+__version__ = "test_app.py 0.0.31"
 
 # --- Version history ----------------------------------------------------
+# v0.0.31: A second start brings the running copy's window forward
 # v0.0.30: Runs on Windows too: the KWin rule and the autostart file on Linux only, the Run key on Windows;
 #          Qt gets -nograb
 # v0.0.29: After a size change no part of the window is hidden
@@ -395,6 +396,14 @@ win.size_flyout.slider.setValue(20)  # a wheel notch or a click on the track app
 check("back to 100%", until(lambda: (win.width(), win.height()) == (680, 688)) and o.load_config().get("size") == 100
       and parts_shown())
 win.close_size()
+
+# --- A second start brings the running copy forward ------------------------------
+name = f"denon-remote-test-{os.getpid()}"  # never the name of a real running copy
+server = o.listen_for_show(win, name)
+win.hide()
+check("second start brings the window forward", o.ask_running_copy(name) and until(lambda: win.isVisible()))
+server.close()
+check("no running copy: the request goes nowhere", not o.ask_running_copy(name))
 
 # --- Qt gets -nograb (L-10) -------------------------------------------------------
 check("qt gets -nograb", "-nograb" in o.qt_arguments() and o.qt_arguments()[0] == sys.argv[0])

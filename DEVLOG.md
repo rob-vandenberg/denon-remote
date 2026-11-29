@@ -98,3 +98,10 @@ program folder with Nuitka 4.2.2 and PySide6 6.12.0, its `.ico` from `art/denon-
 is `C:\Python\denon-remote` on DEVELOPMENT; the tests pass there and on Linux. The buttons of the "Receiver address…" dialog
 have room again (they took the tile style of the window), and the claim that the receiver accepts only one
 connection is gone (both copies were connected at once).
+
+## 2026-11-29, 0.0.31: a second start brings the running copy forward
+
+The running copy listens on a local channel of its own (Qt's QLocalServer, one name per user). A second start finds
+the lock taken, sends "show" on that channel and quits; the running copy shows its window in front, also from the
+tray or minimised. On Windows Qt writes to the channel in the background, so the second start waits (at most 1 s)
+until the message has gone out before it quits.

@@ -5,6 +5,7 @@ Left click: show/hide the remote.  Middle click: mute.  Right click: quick menu.
 Inputs, their names, zones and the volume limit come from the receiver itself.
 """
 import argparse
+import getpass
 import json
 import os
 import re
@@ -17,11 +18,11 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PySide6.QtCore import (QByteArray, QCoreApplication, QDir, QEvent, QLockFile, QObject, QPoint, QRectF, QSize,
-                          QStandardPaths, Qt, QTimer, QUrl, ClassInfo, Signal, Slot)
+from PySide6.QtCore import (QByteArray, QCoreApplication, QDir, QEvent, QEventLoop, QLockFile, QObject, QPoint,
+                          QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, ClassInfo, Signal, Slot)
 from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QIcon, QPainter, QPixmap
-from PySide6.QtNetwork import (QAbstractSocket, QHostAddress, QNetworkAccessManager, QNetworkReply,
-                             QNetworkRequest, QTcpSocket, QUdpSocket)
+from PySide6.QtNetwork import (QAbstractSocket, QHostAddress, QLocalServer, QLocalSocket, QNetworkAccessManager,
+                             QNetworkReply, QNetworkRequest, QTcpSocket, QUdpSocket)
 from PySide6.QtSvg import QSvgRenderer
 LINUX = sys.platform.startswith("linux")
 WINDOWS = sys.platform == "win32"
@@ -34,9 +35,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QI
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.30"
+__version__ = "denon_remote.py 0.0.31"
 
 # --- Version history ----------------------------------------------------
+# v0.0.31: A second start brings the running copy's window to the front and quits
 # v0.0.30: The buttons of the address dialog have room again; runs on Windows 10 and 11: settings in %APPDATA%, the window places itself, "Start at login" in the
 #          Run key, D-Bus and KWin on Linux only; Qt gets -nograb (L-10)
 # v0.0.29: After a size change the window shows all its parts (Qt hides parts made in a visible window)
@@ -1572,6 +1574,14 @@ class RemoteWindow(QWidget):
     def quit(self):
         self._leave(QApplication.quit)
 
+    def bring_forward(self):
+        """Show the window in front, whether it was hidden in the tray, minimised or behind other windows."""
+        if self.isMinimized():
+            self.showNormal()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
     def toggle(self):
         if self.isVisible() and self.isActiveWindow():
             self._leave(self.hide)
@@ -1865,6 +1875,49 @@ def lock_folder() -> str:
     return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation) or tempfile.gettempdir()
 
 
+# The running copy listens here; a second start says "show" and quits. One name per user.
+INSTANCE_NAME = f"{APP_ID}-{getpass.getuser()}"
+SHOW_MESSAGE = b"show"
+
+
+def listen_for_show(window: RemoteWindow, name: str = INSTANCE_NAME) -> QLocalServer:
+    """The running copy: bring the window forward whenever a second start asks."""
+    server = QLocalServer(window)
+    QLocalServer.removeServer(name)  # left behind by a copy that crashed; ours, since we hold the lock
+
+    def on_connection():
+        while server.hasPendingConnections():
+            connection = server.nextPendingConnection()
+
+            def on_read(c=connection):
+                if SHOW_MESSAGE in bytes(c.readAll()):
+                    window.bring_forward()
+            connection.readyRead.connect(on_read)
+            connection.disconnected.connect(connection.deleteLater)
+            on_read()  # the message may have arrived before the connection was taken
+    server.newConnection.connect(on_connection)
+    if not server.listen(name):
+        print(f"A second start cannot reach this one: {server.errorString()}", file=sys.stderr)
+    return server
+
+
+def ask_running_copy(name: str = INSTANCE_NAME) -> bool:
+    """A second start: ask the running copy to bring its window forward. True when the request went out."""
+    socket = QLocalSocket()
+    socket.connectToServer(name)
+    if not socket.waitForConnected(1000):
+        return False
+    socket.write(SHOW_MESSAGE)
+    if socket.bytesToWrite():  # Windows writes to the pipe in the background: let it go out before quitting
+        loop = QEventLoop()
+        socket.bytesWritten.connect(loop.quit)
+        QTimer.singleShot(1000, loop.quit)
+        loop.exec()
+    sent = socket.bytesToWrite() == 0
+    socket.disconnectFromServer()
+    return sent
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--host", default="", help="receiver address (default: find it automatically)")
@@ -1883,10 +1936,12 @@ def main() -> int:
     lock.setStaleLockTime(0)
     if not lock.tryLock(0):
         print(f"{APP_NAME} is already running.", file=sys.stderr)
+        ask_running_copy()
         return 0
 
     move_old_autostart()
     app = App(args.host, args.port, args.show)
+    server = listen_for_show(app.window)  # noqa: F841 (kept alive while the app runs)
     code = application.exec()
     del app
     return code
