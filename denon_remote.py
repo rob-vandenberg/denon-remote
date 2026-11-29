@@ -28,9 +28,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QI
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.25"
+__version__ = "denon_remote.py 0.0.26"
 
 # --- Version history ----------------------------------------------------
+# v0.0.26: The sound mode list sits as in the owner's mockup (dot at x 241, top level with Quick Select 1); the line
+#          above it that named the current mode is gone
 # v0.0.25: The sound mode list starts further left; other modes light grey, the active one white with a white dot
 # v0.0.24: The sound modes are a clickable list right of the arrow cross, no longer a drop-down; the current mode
 #          stays named as plain text under Movie, Music, Game and Pure
@@ -832,8 +834,6 @@ QPushButton:disabled {{ background: {C["tile_disabled"]}; color: {C["text_disabl
 #modelist {{ background: transparent; color: {C["text_dim"]}; border: none; outline: none; font-size: 14px; }}
 #modelist::item:hover {{ color: {C["text"]}; }}  /* no other ::item rule: it would hide the active line's colour */
 #modelist:disabled {{ color: {C["text_disabled"]}; }}
-#modename {{ color: {C["text_dim"]}; font-size: 14px; }}
-#modename:disabled {{ color: {C["text_disabled"]}; }}
 #pad {{ background: {C["tile"]}; border: 1px solid {C["border"]}; }}
 #pad:hover {{ background: {C["tile_hover"]}; }}
 #pad:pressed {{ background: {C["tile_pressed"]}; }}
@@ -1102,10 +1102,8 @@ class RemoteWindow(QWidget):
         for index, (label, code) in enumerate(MAIN_MODES):
             button = at(QPushButton(label, area), 90 + index * 128, 344, 120, 32)
             button.clicked.connect(lambda _c, c=code: self.state.set_mode(c))
-        # The current mode by name: also a mode the receiver's list does not hold (Pure Direct), or before the list came.
-        self.mode_name = at(QLabel(area, objectName="modename"), 200, 424, 320, 32)
         # Every mode the receiver offers for this input, one per line; a click selects it, the active one is lit.
-        self.mode_list = at(QListWidget(area, objectName="modelist"), 197, 466, 323, 152)
+        self.mode_list = at(QListWidget(area, objectName="modelist"), 235, 459, 285, 152)
         self.mode_list.setIconSize(QSize(10, 10))
         self.mode_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.mode_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -1366,7 +1364,6 @@ class RemoteWindow(QWidget):
             button.setChecked(state.quick == number)
 
         self.main_only.setEnabled(zone_id == 1 and main_on)
-        self.mode_name.setText(state.mode_name())
         self._fill_mode_list(state)
 
     def _fill_mode_list(self, state: State):

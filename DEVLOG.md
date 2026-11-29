@@ -57,3 +57,9 @@ release script now raises the version by one before its commit when code changed
 The list and the mode name above it start right after the arrow cross (x 200). No blue bar any more: the other modes
 are light grey, the active one white with a small white dot in front; every line keeps room for the dot, so the names
 stay in line. A line under the mouse turns white.
+
+## 2026-11-29, 0.0.26: the sound mode list as in the owner's mockup
+
+Measured against Quick Select 1 in the owner's mockup: the list moved 38 px right (dot at x 241, names at x 255) and
+7 px up (its first line level with the top of Quick Select 1). The line above it that named the current mode is gone,
+at the owner's word; a mode the receiver's list does not hold (Pure Direct) is then named nowhere on the page.

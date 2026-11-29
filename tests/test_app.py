@@ -20,9 +20,10 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 0.0.25"
+__version__ = "test_app.py 0.0.26"
 
 # --- Version history ----------------------------------------------------
+# v0.0.26: The mode name checks read the app's mode name (the line above the list is gone)
 # v0.0.25: The active mode is white with a dot
 # v0.0.24: The sound modes are checked in the window's list instead of the drop-down
 # v0.0.20: Tests "Start at login"
@@ -156,9 +157,9 @@ check("Music mode", until(lambda: "MSMUSIC" in f.commands))
 check("mode label updates", until(lambda: w.active_mode() == "Stereo"))
 mode_buttons["Pure"].click()
 check("Pure sends Pure Direct", until(lambda: "MSPURE DIRECT" in f.commands))
-check("mode name without receiver description", until(lambda: w.mode_name.text() == "Pure Direct"))
+check("mode name without receiver description", until(lambda: s.mode_name() == "Pure Direct"))
 mode_buttons["Game"].click()
-check("mode label from OPSMLALL", until(lambda: w.mode_name.text() == "Game Surround"))
+check("mode label from OPSMLALL", until(lambda: s.mode_name() == "Game Surround"))
 w.mode_tiles[6].click()
 check("Multi Ch Stereo tile", until(lambda: "MSMCH STEREO" in f.commands))
 w.quick_buttons[1].click()
