@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- denonremote.metainfo.xml 0.0.21
+<!-- denon-remote.metainfo.xml 0.0.27
+     v0.0.27: The menu entry and the icon are named denon-remote (was denonremote)
      v0.0.21: Initial: the app information software centres (Discover, GNOME Software) need to list Denon Remote as an
      installed program, with Uninstall. Installed in /usr/share/metainfo by packaging/nfpm.yaml. -->
 <component type="desktop-application">
@@ -23,8 +24,8 @@
     </p>
   </description>
   <pkgname>denon-remote</pkgname>
-  <launchable type="desktop-id">denonremote.desktop</launchable>
-  <icon type="stock">denonremote</icon>
+  <launchable type="desktop-id">denon-remote.desktop</launchable>
+  <icon type="stock">denon-remote</icon>
   <categories>
     <category>AudioVideo</category>
     <category>Audio</category>

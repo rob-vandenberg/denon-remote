@@ -1,12 +1,13 @@
 # --- Version ------------------------------------------------------------
-# nfpm.yaml 0.0.21
+# nfpm.yaml 0.0.27
 # --- Version history ----------------------------------------------------
+# v0.0.27: The menu entry and the icon are named denon-remote (was denonremote)
 # v0.0.21: Initial: the .deb and .rpm of Denon Remote, made by packaging/package_linux.sh
 #
 # The program folder (build/linux/denon-remote.dist, made by packaging/build_linux.sh) carries its own Python and Qt;
 # the packages only ask for the system libraries a desktop may not have yet, the Kerberos library that Qt's network
-# part needs included (without it the program does not start). The menu entry and the icon keep the name
-# denonremote, which is the app's own id: Wayland matches the window to its menu entry by it. Run from the project root.
+# part needs included (without it the program does not start). The menu entry and the icon carry the name
+# denon-remote, which is the app's own id: Wayland matches the window to its menu entry by it. Run from the project root.
 name: denon-remote
 arch: amd64
 platform: linux
@@ -29,12 +30,12 @@ contents:
   - src: /opt/denon-remote/denon-remote
     dst: /usr/bin/denon-remote
     type: symlink
-  - src: packaging/denonremote.desktop
-    dst: /usr/share/applications/denonremote.desktop
-  - src: packaging/denonremote.metainfo.xml
+  - src: packaging/denon-remote.desktop
+    dst: /usr/share/applications/denon-remote.desktop
+  - src: packaging/denon-remote.metainfo.xml
     dst: /usr/share/metainfo/io.github.rob_vandenberg.denon_remote.metainfo.xml
   - src: art/denon-remote.svg
-    dst: /usr/share/icons/hicolor/scalable/apps/denonremote.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/denon-remote.svg
   - src: LICENSE
     dst: /usr/share/doc/denon-remote/LICENSE
 

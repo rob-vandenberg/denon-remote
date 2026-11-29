@@ -63,3 +63,12 @@ stay in line. A line under the mouse turns white.
 Measured against Quick Select 1 in the owner's mockup: the list moved 38 px right (dot at x 241, names at x 255) and
 7 px up (its first line level with the top of Quick Select 1). The line above it that named the current mode is gone,
 at the owner's word; a mode the receiver's list does not hold (Pure Direct) is then named nowhere on the page.
+
+## 2026-11-29, 0.0.27: one name, denon-remote
+
+The title bar showed an icon without the white square: on X11 KWin drew the icon it found under the window's desktop
+file name `denonremote`, not the icon the window carries (which was right). The app id, the menu entry, the icon, the
+window class, the autostart entry, the KWin rule, the lock file and the settings folder are now named `denon-remote`
+(D-Bus: `org.denon_remote`). The settings, the autostart entry and the KWin rule (with its position) of the old name
+are taken over; the packages and `install.sh` install the new names and drop the old ones. Only the two icons the app
+uses go into the program folder.

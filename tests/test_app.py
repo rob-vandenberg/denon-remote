@@ -20,9 +20,10 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 0.0.26"
+__version__ = "test_app.py 0.0.27"
 
 # --- Version history ----------------------------------------------------
+# v0.0.27: The names are denon-remote; tests taking over the settings, autostart entry and KWin rule of denonremote
 # v0.0.26: The mode name checks read the app's mode name (the line above the list is gone)
 # v0.0.25: The active mode is white with a dot
 # v0.0.24: The sound modes are checked in the window's list instead of the drop-down
@@ -294,15 +295,18 @@ check("x11 stores position", saved == [1] and o.load_config().get("window") == [
 # --- KWin rule (KDE Wayland) --------------------------------------------------
 rules_file = os.path.join(os.environ["XDG_CONFIG_HOME"], "kwinrulesrc")
 with open(rules_file, "w") as handle:
-    handle.write("[General]\ncount=1\nrules=other-rule\n\n[other-rule]\nDescription=Someone else's rule\n")
+    handle.write("[General]\ncount=2\nrules=other-rule,denonremote-position\n\n[other-rule]\n"
+                 "Description=Someone else's rule\n\n[denonremote-position]\nDescription=DenonRemote window position\n"
+                 "position=10,20\npositionrule=4\ntypes=1\nwmclass=denonremote\nwmclassmatch=1\n")
 created = o.ensure_kwin_rule()
 again = o.ensure_kwin_rule()
 text = open(rules_file).read()
-check("kwin rule created", created and "[denonremote-position]" in text and "wmclass=denonremote" in text
+check("kwin rule created", created and "[denon-remote-position]" in text and "wmclass=denon-remote" in text
       and "positionrule=4" in text)
-check("kwin rule keeps other rules", "rules=other-rule,denonremote-position" in text and "count=2" in text
+check("kwin rule keeps other rules", "rules=other-rule,denon-remote-position" in text and "count=2" in text
       and "[other-rule]" in text)
-check("kwin rule made only once", not again and text.count("[denonremote-position]") == 1)
+check("kwin rule made only once", not again and text.count("[denon-remote-position]") == 1)
+check("old kwin rule removed, its position kept", "denonremote" not in text and "position=10,20" in text)
 
 # --- Start at login -------------------------------------------------------------
 login = next(x for x in a.tray.menu.actions() if x.text() == "Start at login")
@@ -311,16 +315,29 @@ login.trigger()
 check("start at login on", login.isChecked() and "Exec=" in o.AUTOSTART_PATH.read_text())
 login.trigger()
 check("start at login off again", not login.isChecked() and not o.AUTOSTART_PATH.exists())
-o.OLD_AUTOSTART_PATH.parent.mkdir(parents=True, exist_ok=True)
-o.OLD_AUTOSTART_PATH.write_text("[Desktop Entry]\n")
+old_auto = o.OLD_AUTOSTART_PATHS[0]
+old_auto.parent.mkdir(parents=True, exist_ok=True)
+old_auto.write_text("[Desktop Entry]\n")
 a.tray._show_autostart()
 check("old autostart entry counts as on", login.isChecked())
 login.trigger()
-check("unticking removes the old entry too", not login.isChecked() and not o.OLD_AUTOSTART_PATH.exists())
+check("unticking removes the old entry too", not login.isChecked() and not old_auto.exists())
+old_auto.write_text("[Desktop Entry]\n")
+o.move_old_autostart()
+check("old autostart entry renamed", o.AUTOSTART_PATH.exists() and not old_auto.exists())
+o.set_autostart(False)
 os.chmod(o.AUTOSTART_PATH.parent, 0o500)  # a folder the app cannot write to
 login.trigger()
 os.chmod(o.AUTOSTART_PATH.parent, 0o700)
 check("failed write leaves the tick off", not login.isChecked() and not o.AUTOSTART_PATH.exists())
+
+# --- Settings of the old name ---------------------------------------------------
+saved_config = o.CONFIG_PATH.read_bytes()
+o.CONFIG_PATH.unlink()
+o.OLD_CONFIG_PATHS[0].parent.mkdir(parents=True, exist_ok=True)
+o.OLD_CONFIG_PATHS[0].write_text('{"host": "old-name-host"}')
+check("settings of denonremote read", o.load_config().get("host") == "old-name-host")
+o.CONFIG_PATH.write_bytes(saved_config)
 
 print("FAILED" if fails else "ALL PASSED", fails)
 os._exit(1 if fails else 0)

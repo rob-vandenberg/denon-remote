@@ -28,9 +28,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QI
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.26"
+__version__ = "denon_remote.py 0.0.27"
 
 # --- Version history ----------------------------------------------------
+# v0.0.27: The app id, menu entry, icon, window class and settings folder are named denon-remote; the settings,
+#          autostart entry and KWin rule of the old name denonremote are taken over
 # v0.0.26: The sound mode list sits as in the owner's mockup (dot at x 241, top level with Quick Select 1); the line
 #          above it that named the current mode is gone
 # v0.0.25: The sound mode list starts further left; other modes light grey, the active one white with a white dot
@@ -43,7 +45,7 @@ __version__ = "denon_remote.py 0.0.26"
 # v0.0.17: Renamed to denon_remote.py; icons now loaded from art/
 
 APP_NAME = "DenonRemote"
-APP_ID = "denonremote"  # matches denonremote.desktop and the icon name
+APP_ID = "denon-remote"  # matches denon-remote.desktop, the icon name and the window class
 
 
 def project_version() -> str:
@@ -59,10 +61,12 @@ TITLE = f"Denon Remote {project_version()}".strip()  # the title bar of the remo
 PORT = 23               # Denon control protocol (telnet)
 INFO_PORT = 8080        # web interface; Deviceinfo.xml has the model and MAC address
 CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-CONFIG_PATH = CONFIG_HOME / "denonremote" / "config.json"
-OLD_CONFIG_PATH = CONFIG_HOME / "denremote" / "config.json"  # from when the app was called DenRemote
+CONFIG_PATH = CONFIG_HOME / APP_ID / "config.json"
+# Read when CONFIG_PATH is missing, newest first: the old names denonremote and DenRemote.
+OLD_CONFIG_PATHS = (CONFIG_HOME / "denonremote" / "config.json", CONFIG_HOME / "denremote" / "config.json")
 AUTOSTART_PATH = CONFIG_HOME / "autostart" / f"{APP_ID}.desktop"  # the same file install.sh makes
-OLD_AUTOSTART_PATH = CONFIG_HOME / "autostart" / "denremote.desktop"  # made by install.sh under the old name
+OLD_AUTOSTART_PATHS = (CONFIG_HOME / "autostart" / "denonremote.desktop",  # made under the old names
+                       CONFIG_HOME / "autostart" / "denremote.desktop")
 ICON_PATH = Path(__file__).resolve().parent / "art" / "denon-remote.svg"
 TRAY_ICON_PATH = ICON_PATH.with_name("denon-remote-tray.svg")  # simpler, made for 22 px
 
@@ -634,23 +638,34 @@ class State(QObject):
 
 # --- window position ----------------------------------------------------------
 
-KWIN_RULE = "denonremote-position"  # the same rule install.sh makes
+KWIN_RULE = f"{APP_ID}-position"  # the same rule install.sh makes
+OLD_KWIN_RULE = "denonremote-position"  # matched the old window class denonremote; removed
+RULE_KEYS = ("Description", "wmclass", "wmclassmatch", "types", "positionrule")
 
 
 def ensure_kwin_rule() -> bool:
-    """KDE Wayland: create the window rule that keeps the position, unless it exists. True when it was created."""
+    """KDE Wayland: create the window rule that keeps the position, unless it exists, and remove the rule of the old
+    name. True when the rules changed."""
     def config(*args: str) -> str:
         return subprocess.run(args, capture_output=True, text=True, timeout=2, check=False).stdout.strip()
 
     try:
         rules = [r for r in config("kreadconfig6", "--file", "kwinrulesrc", "--group", "General",
                                    "--key", "rules").split(",") if r]
-        if KWIN_RULE in rules:
+        if KWIN_RULE in rules and OLD_KWIN_RULE not in rules:
             return False
-        for key, value in (("Description", f"{APP_NAME} window position"), ("wmclass", APP_ID),
-                           ("wmclassmatch", "1"), ("types", "1"), ("positionrule", "4")):
-            config("kwriteconfig6", "--file", "kwinrulesrc", "--group", KWIN_RULE, "--key", key, value)
-        rules.append(KWIN_RULE)
+        position = ""
+        if OLD_KWIN_RULE in rules:
+            position = config("kreadconfig6", "--file", "kwinrulesrc", "--group", OLD_KWIN_RULE, "--key", "position")
+            for key in RULE_KEYS + ("position",):  # an empty group is dropped from the file
+                config("kwriteconfig6", "--file", "kwinrulesrc", "--group", OLD_KWIN_RULE, "--key", key, "--delete")
+            rules.remove(OLD_KWIN_RULE)
+        if KWIN_RULE not in rules:
+            values = (f"{APP_NAME} window position", APP_ID, "1", "1", "4")
+            for key, value in zip(RULE_KEYS + ("position",), values + (position,)):
+                if value:  # the window keeps the position the old rule held
+                    config("kwriteconfig6", "--file", "kwinrulesrc", "--group", KWIN_RULE, "--key", key, value)
+            rules.append(KWIN_RULE)
         config("kwriteconfig6", "--file", "kwinrulesrc", "--group", "General", "--key", "rules", ",".join(rules))
         config("kwriteconfig6", "--file", "kwinrulesrc", "--group", "General", "--key", "count", str(len(rules)))
     except (OSError, subprocess.SubprocessError) as error:
@@ -659,7 +674,7 @@ def ensure_kwin_rule() -> bool:
     return True
 
 
-@ClassInfo({"D-Bus Interface": "org.denonremote.Position"})
+@ClassInfo({"D-Bus Interface": "org.denon_remote.Position"})
 class PositionSaver(QObject):
     """Remembers the window position across hides and logins.
 
@@ -667,13 +682,13 @@ class PositionSaver(QObject):
     Wayland: an app can do neither, and KWin does not save positions to disk, so a
     one-shot KWin script reports the position and it is stored in the KWin rule.
     """
-    SERVICE = "org.denonremote.App"
-    PLUGIN = "denonremote-position-report"
+    SERVICE = "org.denon_remote.App"  # D-Bus names allow no "-"
+    PLUGIN = f"{APP_ID}-position-report"
     SCRIPT = f"""
 for (const w of workspace.windowList()) {{
     if (w.resourceClass == "{APP_ID}" && w.normalWindow) {{
         const g = w.frameGeometry;
-        callDBus("{SERVICE}", "/Position", "org.denonremote.Position", "setPosition",
+        callDBus("{SERVICE}", "/Position", "org.denon_remote.Position", "setPosition",
                  Math.round(g.x) + "," + Math.round(g.y));
     }}
 }}
@@ -692,7 +707,7 @@ for (const w of workspace.windowList()) {{
         self.timeout = QTimer(self, singleShot=True, interval=300)
         self.timeout.timeout.connect(self._finish)
         runtime = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation)
-        self.script_path = Path(runtime) / "denonremote-position.js"
+        self.script_path = Path(runtime) / f"{APP_ID}-position.js"
         if self.enabled and ensure_kwin_rule():
             self._kwin("/KWin", "org.kde.KWin").call("reconfigure")  # KWin reads the new rule now
 
@@ -1525,7 +1540,13 @@ class Tray(QObject):
 # --- app ----------------------------------------------------------------------
 
 def autostart_enabled() -> bool:
-    return AUTOSTART_PATH.exists() or OLD_AUTOSTART_PATH.exists()
+    return AUTOSTART_PATH.exists() or any(path.exists() for path in OLD_AUTOSTART_PATHS)
+
+
+def move_old_autostart():
+    """An autostart entry of an old name becomes one of the current name, so it names the current menu entry."""
+    if not AUTOSTART_PATH.exists() and any(path.exists() for path in OLD_AUTOSTART_PATHS):
+        set_autostart(True)
 
 
 def set_autostart(on: bool) -> str:
@@ -1534,8 +1555,8 @@ def set_autostart(on: bool) -> str:
     Returns what went wrong, or "" when it worked."""
     try:
         if not on:
-            AUTOSTART_PATH.unlink(missing_ok=True)
-            OLD_AUTOSTART_PATH.unlink(missing_ok=True)
+            for path in (AUTOSTART_PATH,) + OLD_AUTOSTART_PATHS:
+                path.unlink(missing_ok=True)
             return ""
         menu_entry = QStandardPaths.locate(QStandardPaths.StandardLocation.ApplicationsLocation, f"{APP_ID}.desktop")
         if menu_entry:
@@ -1547,7 +1568,8 @@ def set_autostart(on: bool) -> str:
                     "Terminal=false\n")
         AUTOSTART_PATH.parent.mkdir(parents=True, exist_ok=True)
         AUTOSTART_PATH.write_text(text)
-        OLD_AUTOSTART_PATH.unlink(missing_ok=True)  # only now: one entry, so the app is never started twice
+        for path in OLD_AUTOSTART_PATHS:  # only now: one entry, so the app is never started twice
+            path.unlink(missing_ok=True)
     except OSError as error:
         print(f"Could not change starting at login: {error}", file=sys.stderr)
         return str(error)
@@ -1555,7 +1577,7 @@ def set_autostart(on: bool) -> str:
 
 
 def load_config() -> dict:
-    path = CONFIG_PATH if CONFIG_PATH.exists() else OLD_CONFIG_PATH
+    path = next((path for path in (CONFIG_PATH,) + OLD_CONFIG_PATHS if path.exists()), CONFIG_PATH)
     try:
         return json.loads(path.read_text())
     except (OSError, ValueError):
@@ -1657,12 +1679,13 @@ def main() -> int:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
     runtime = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation)
-    lock = QLockFile(os.path.join(runtime, "denonremote.lock"))
+    lock = QLockFile(os.path.join(runtime, f"{APP_ID}.lock"))
     lock.setStaleLockTime(0)
     if not lock.tryLock(0):
         print(f"{APP_NAME} is already running.", file=sys.stderr)
         return 0
 
+    move_old_autostart()
     app = App(args.host, args.port, args.show)
     code = application.exec()
     del app

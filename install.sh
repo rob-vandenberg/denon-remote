@@ -14,27 +14,31 @@ src=$(dirname "$(readlink -f "$0")")
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
 
-share="$data/denonremote"
-bin="$HOME/.local/bin/denonremote"
-menu="$data/applications/denonremote.desktop"
-icon="$data/icons/hicolor/scalable/apps/denonremote.svg"
-auto="$config/autostart/denonremote.desktop"
-rule=denonremote-position
+share="$data/denon-remote"
+bin="$HOME/.local/bin/denon-remote"
+menu="$data/applications/denon-remote.desktop"
+icon="$data/icons/hicolor/scalable/apps/denon-remote.svg"
+auto="$config/autostart/denon-remote.desktop"
+rule=denon-remote-position
 
-# The earlier version of this app was installed as "DenRemote".
-old_share="$data/denremote"
-old_files="$HOME/.local/bin/denremote $data/applications/denremote.desktop
-$data/icons/hicolor/scalable/apps/denremote.svg $config/autostart/denremote.desktop"
-old_rule=denremote-position
+# Earlier versions of this app were installed as "denonremote" and, before that, "DenRemote".
+old_shares="$data/denonremote $data/denremote"
+old_files=""
+for name in denonremote denremote; do
+    old_files="$old_files $HOME/.local/bin/$name $data/applications/$name.desktop
+$data/icons/hicolor/scalable/apps/$name.svg $config/autostart/$name.desktop"
+done
+old_autos="$config/autostart/denonremote.desktop $config/autostart/denremote.desktop"
+old_rules="denonremote-position denremote-position"
+running="$data/denon-?remote/denon_?remote.py|$data/denremote/denremote.py"  # every name it was installed under
 
 has() { command -v "$1" >/dev/null 2>&1; }
 
 stop_app() {
-    pkill -f "$share/denon_?remote.py" 2>/dev/null || true  # also an install from before the rename
-    pkill -f "$old_share/denremote.py" 2>/dev/null || true
+    pkill -f "$running" 2>/dev/null || true
     # Give it a moment to let go of its lock, tray icon and receiver connection.
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-        pgrep -f "$share/denon_?remote.py|$old_share/denremote.py" >/dev/null || return 0
+        pgrep -f "$running" >/dev/null || return 0
         sleep 0.2
     done
 }
@@ -57,11 +61,13 @@ delete_rule() {
 }
 add_rule() {
     position=$(kreadconfig6 --file kwinrulesrc --group "$rule" --key position)
-    [ -n "$position" ] || position=$(kreadconfig6 --file kwinrulesrc --group "$old_rule" --key position)
-    delete_rule "$old_rule"
+    for old_rule in $old_rules; do
+        [ -n "$position" ] || position=$(kreadconfig6 --file kwinrulesrc --group "$old_rule" --key position)
+        delete_rule "$old_rule"
+    done
     others=$(rules_without "$rule")
     set_rule_list "${others:+$others,}$rule"
-    for pair in "Description=DenonRemote window position" wmclass=denonremote wmclassmatch=1 \
+    for pair in "Description=DenonRemote window position" wmclass=denon-remote wmclassmatch=1 \
                 types=1 positionrule=4 ${position:+position=$position}; do
         kwriteconfig6 --file kwinrulesrc --group "$rule" --key "${pair%%=*}" "${pair#*=}"
     done
@@ -70,7 +76,7 @@ reload_kwin() {
     gdbus call --session -d org.kde.KWin -o /KWin -m org.kde.KWin.reconfigure >/dev/null 2>&1 || true
 }
 refresh_menu() {
-    # Plasma caches icons by name and would keep showing an older denonremote.svg.
+    # Plasma caches icons by name and would keep showing an older denon-remote.svg.
     rm -f "${XDG_CACHE_HOME:-$HOME/.cache}/icon-cache.kcache"
     has kbuildsycoca6 && kbuildsycoca6 >/dev/null 2>&1 || true
     has update-desktop-database && update-desktop-database "$data/applications" >/dev/null 2>&1 || true
@@ -81,7 +87,7 @@ refresh_menu() {
 }
 
 remove_old_install() {
-    rm -rf "$old_share"
+    for dir in $old_shares; do rm -rf "$dir"; done
     for file in $old_files; do rm -f "$file"; done
 }
 
@@ -93,8 +99,7 @@ case "$1" in
         rm -f "$bin" "$menu" "$icon" "$auto"
         remove_old_install
         if has kwriteconfig6; then
-            delete_rule "$rule"
-            delete_rule "$old_rule"
+            for name in $rule $old_rules; do delete_rule "$name"; done
             reload_kwin
         fi
         refresh_menu
@@ -122,12 +127,12 @@ fi
 
 # Decide on autostart before anything is removed, so an existing choice carries over.
 autostart=no
-if [ -f "$auto" ] || [ -f "$config/autostart/denremote.desktop" ]; then autostart=yes; fi
+for file in "$auto" $old_autos; do [ -f "$file" ] && autostart=yes; done
 [ "$1" = --autostart ] && autostart=yes
 [ "$1" = --no-autostart ] && autostart=no
 
 was_running=no
-pgrep -f "$share/denon_?remote.py|$old_share/denremote.py" >/dev/null && was_running=yes
+pgrep -f "$running" >/dev/null && was_running=yes
 stop_app
 remove_old_install
 
@@ -150,9 +155,9 @@ Name=DenonRemote
 GenericName=AV Receiver Remote
 Comment=Remote control for Denon AV receivers
 Exec=$bin
-Icon=denonremote
+Icon=denon-remote
 Terminal=false
-StartupWMClass=denonremote
+StartupWMClass=denon-remote
 Categories=AudioVideo;Audio;Qt;
 Keywords=Denon;HEOS;receiver;amplifier;remote;volume;
 EOF
@@ -170,7 +175,7 @@ if has kwriteconfig6 && has kreadconfig6; then
 fi
 refresh_menu
 
-echo "DenonRemote is installed. Find it in the application menu, or run: denonremote"
+echo "DenonRemote is installed. Find it in the application menu, or run: denon-remote"
 if [ "$autostart" = yes ]; then
     echo "It starts automatically when you log in."
 fi

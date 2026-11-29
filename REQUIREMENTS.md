@@ -54,7 +54,7 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
    it is missing.
 5. "Start at login" in the tray menu, off by default, lets the user choose whether the app starts when they log in.
 6. The settings (address, MAC, model, window position) live in the user's configuration folder; settings from the
-   earlier name "DenRemote" are read when no new ones exist.
+   earlier names "denonremote" and "DenRemote" are read when no new ones exist.
 
 ## 6. Platforms and installation
 

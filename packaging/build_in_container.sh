@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # --- Version ------------------------------------------------------------
-# build_in_container.sh 0.0.23
+# build_in_container.sh 0.0.27
 # --- Version history ----------------------------------------------------
+# v0.0.27: Only the two icons the app uses go into the program folder, not the whole art folder
 # v0.0.23: pyproject.toml goes into the program folder: the window title shows the version from it
 # v0.0.22: Every package is kept as a wheel, so Nuitka (which comes as source) installs without PyPI
 # v0.0.21: Initial: compiles denon_remote.py with Nuitka into one program folder, with its own Python and PySide6
@@ -31,7 +32,8 @@ cd /work
     --assume-yes-for-downloads \
     --enable-plugin=pyside6 \
     --include-qt-plugins=sensible \
-    --include-data-dir=art=art \
+    --include-data-files=art/denon-remote.svg=art/denon-remote.svg \
+    --include-data-files=art/denon-remote-tray.svg=art/denon-remote-tray.svg \
     --include-data-files=pyproject.toml=pyproject.toml \
     --output-dir=/out \
     --output-filename=denon-remote \
