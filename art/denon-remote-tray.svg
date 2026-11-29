@@ -1,17 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- DenonRemote tray icon: drawn on a 22 x 22 grid so every edge lands on a whole pixel
-     at tray size. The light outline keeps the black receiver visible on dark panels.
-     The start menu and window use denon-remote.svg instead. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 22 22">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 48 48">
+  <defs>
+    <style>
+      .cls-1{fill:#000000}
+      .cls-2{fill:#404040}
+      .cls-3{fill:none}
+      .cls-4{font-family:&apos;Noto Sans&apos;, sans-serif;font-size:3.8px;font-weight:bold;fill:#00aaff;text-anchor:middle}
+    </style>
+  </defs>
   <title>denon-remote-tray</title>
-  <!-- feet -->
-  <rect x="3" y="15" width="3" height="2" fill="#d8dde1"/>
-  <rect x="16" y="15" width="3" height="2" fill="#d8dde1"/>
-  <!-- body: black with a 1 px light outline -->
-  <rect x="1.5" y="5.5" width="19" height="10" rx="1.5" fill="#111315" stroke="#d8dde1" stroke-width="1"/>
-  <!-- knobs -->
-  <circle cx="5.5" cy="10.5" r="2" fill="none" stroke="#d8dde1" stroke-width="1"/>
-  <circle cx="16.5" cy="10.5" r="2" fill="none" stroke="#d8dde1" stroke-width="1"/>
-  <!-- display -->
-  <rect x="8" y="9" width="6" height="3" fill="#4fc3f7"/>
+  <g id="Layer_1" data-name="Layer 1">
+    <path d="M2.441 31.607 L9.152 31.607 L9.152 33.257 C9.152 33.357 9.072 33.438 8.971 33.438 L2.622 33.438 C2.522 33.438 2.441 33.357 2.441 33.257 Z" class="cls-1"/>
+    <path d="M38.842 31.607 L45.554 31.607 L45.554 33.257 C45.554 33.357 45.472 33.438 45.372 33.438 L39.023 33.438 C38.923 33.438 38.842 33.357 38.842 33.257 Z" class="cls-1"/>
+    <path d="M0.559 14.187 L47.441 14.187 C47.75 14.187 48 14.437 48 14.746 L48 31.048 C48 31.357 47.75 31.607 47.441 31.607 L0.559 31.607 C0.25 31.607 0 31.357 0 31.048 L0 14.746 C0 14.437 0.25 14.187 0.559 14.187 Z" class="cls-2"/>
+    <rect id="clip-path-2" x="10.83" y="16.577" width="26.34" height="15.03" class="cls-3"/>
+    <path d="M10.83 31.607 L10.83 16.577 L37.17 16.577 L37.17 31.607 Z M11.33 17.077 L11.33 31.107 L36.67 31.107 L36.67 17.077 Z" class="cls-1"/>
+    <rect x="10.83" y="16.577" width="26.34" height="5.688" class="cls-1"/>
+    <path d="M10.83 31.607 L10.83 23.129 L37.17 23.129 L37.17 31.607 Z M11.33 23.629 L11.33 31.107 L36.67 31.107 L36.67 23.629 Z" class="cls-1"/>
+    <path d="M1.973 20.593 C1.973 18.559 3.622 16.91 5.656 16.91 C7.69 16.91 9.339 18.559 9.339 20.593 C9.339 22.626 7.69 24.275 5.656 24.275 C3.622 24.275 1.973 22.626 1.973 20.593 Z M5.656 18.51 C4.506 18.51 3.573 19.442 3.573 20.593 C3.573 21.743 4.506 22.675 5.656 22.675 C6.806 22.675 7.739 21.743 7.739 20.593 C7.739 19.442 6.806 18.51 5.656 18.51 Z" class="cls-1"/>
+    <path d="M37.96 20.413 C37.96 18.049 39.876 16.133 42.24 16.133 C44.604 16.133 46.52 18.049 46.52 20.413 C46.52 22.776 44.604 24.693 42.24 24.693 C39.876 24.693 37.96 22.776 37.96 20.413 Z M42.24 17.733 C40.76 17.733 39.56 18.933 39.56 20.413 C39.56 21.893 40.76 23.093 42.24 23.093 C43.72 23.093 44.92 21.893 44.92 20.413 C44.92 18.933 43.72 17.733 42.24 17.733 Z" class="cls-1"/>
+    <circle cx="5.695" cy="29.218" r="0.8" class="cls-1"/>
+    <text transform="matrix(1 0 0 1 24 20.974)" x="0" y="0" xml:space="preserve" class="cls-4"><tspan x="0" y="0">DENON</tspan></text>
+  </g>
 </svg>
