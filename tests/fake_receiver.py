@@ -5,6 +5,12 @@ import socketserver
 import threading
 import time
 
+# --- Version ------------------------------------------------------------
+__version__ = "fake_receiver.py 0.0.18"
+
+# --- Version history ----------------------------------------------------
+# v0.0.18: A reply is written under a lock, so a push from the test never mixes with a reply from the fake's thread
+
 SOURCES = ["BD", "TV", "SAT/CBL", "MPLAY", "GAME1", "AUX1", "CD", "AUX2", "PHONO", "TUNER", "NET"]
 RENAMES = {"BD": "Blu-ray", "TV": "TV Audio", "SAT/CBL": "SHIELD", "MPLAY": "Media Player", "GAME1": "Game",
            "AUX1": "AUX1", "CD": "CD", "AUX2": "AUX2", "PHONO": "Phono", "TUNER": "Tuner"}
@@ -30,6 +36,7 @@ class Fake:
         self.in_game = False           # a game mode, which has its own short list
         self.received: list[tuple[float, str]] = []
         self.clients = []
+        self.write_lock = threading.Lock()  # the test thread pushes while the fake's thread replies
         fake = self
 
         class Handler(socketserver.BaseRequestHandler):
@@ -74,9 +81,10 @@ class Fake:
 
     def reply(self, conn, *lines):
         data = "".join(line + "\r" for line in lines).encode()
-        # split every reply in two writes to exercise partial reads
-        conn.sendall(data[:3])
-        conn.sendall(data[3:])
+        # split every reply in two writes to exercise partial reads; the lock keeps the two together
+        with self.write_lock:
+            conn.sendall(data[:3])
+            conn.sendall(data[3:])
 
     def mode_list(self, after_change=False):
         if after_change:

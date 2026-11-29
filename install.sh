@@ -113,9 +113,10 @@ for file in denon_remote.py art/denon-remote.svg art/denon-remote-tray.svg; do
         exit 1
     fi
 done
-if ! python3 -c "from PyQt6 import QtDBus, QtNetwork, QtSvg, QtWidgets" 2>/dev/null; then
-    echo "PyQt6 is missing. Install it with:" >&2
-    echo "  sudo apt install python3-pyqt6 python3-pyqt6.qtsvg" >&2
+if ! python3 -c "from PySide6 import QtDBus, QtNetwork, QtSvg, QtWidgets" 2>/dev/null; then
+    echo "PySide6 is missing. Install it with:" >&2
+    echo "  sudo apt install python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtwidgets \\" >&2
+    echo "      python3-pyside6.qtnetwork python3-pyside6.qtsvg python3-pyside6.qtdbus" >&2
     exit 1
 fi
 

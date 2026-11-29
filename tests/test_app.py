@@ -11,13 +11,20 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
 sys.path.insert(0, ".")
 sys.path.insert(0, "tests")
-from PyQt6.QtCore import QPoint, QPointF, Qt  # noqa: E402
-from PyQt6.QtGui import QWheelEvent  # noqa: E402
-from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtCore import QEventLoop, QPoint, QPointF, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QWheelEvent  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
+
+# --- Version ------------------------------------------------------------
+__version__ = "test_app.py 0.0.18"
+
+# --- Version history ----------------------------------------------------
+# v0.0.18: PySide6; spin() waits in an event loop, which lets the fake receiver's thread run
+# v0.0.17: Imports denon_remote
 
 o.RECONNECT_MS = 200
 app = QApplication([])
@@ -25,7 +32,10 @@ fails = []
 
 
 def spin(ms=300):
-    QTest.qWait(ms)
+    # Not QTest.qWait: under PySide6 it keeps Python's lock for the whole wait, which freezes the fake receiver.
+    loop = QEventLoop()
+    QTimer.singleShot(ms, loop.quit)
+    loop.exec()
 
 
 def until(condition, ms=3000):

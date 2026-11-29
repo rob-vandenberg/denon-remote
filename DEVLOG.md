@@ -7,3 +7,11 @@ Append-only: one entry per finished task.
 The existing app was copied in and renamed to `denon_remote.py`, with version 0.0.17 in the file and in
 `pyproject.toml`. Its icons moved to `art/denon-remote.svg` and `art/denon-remote-tray.svg` and are loaded from there;
 `tests/test_app.py` and `install.sh` follow the new names. `REQUIREMENTS.md` was written from what the app does.
+
+## 2026-11-29, 0.0.18: PySide6
+
+`denon_remote.py` moved from PyQt6 to PySide6 (imports, `Signal`, `Slot`, `ClassInfo`); nothing the user sees changed.
+`install.sh` checks for PySide6 and names the apt packages. The tests run in `.venv/` with PySide6 6.12. Two test
+faults came out: PySide6's `QTest.qWait` keeps Python's lock for the whole wait, which froze the fake receiver, so
+`spin()` now waits in an event loop; and a push from the test could mix with a reply from the fake's own thread on
+the same connection, so the fake writes each reply under a lock.

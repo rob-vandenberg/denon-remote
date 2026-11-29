@@ -15,21 +15,22 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PyQt6.QtCore import (QByteArray, QEvent, QLockFile, QObject, QPoint, QSize, QStandardPaths, Qt,
-                          QTimer, QUrl, pyqtClassInfo, pyqtSignal, pyqtSlot)
-from PyQt6.QtDBus import QDBusConnection, QDBusInterface
-from PyQt6.QtGui import QAction, QActionGroup, QGuiApplication, QIcon, QPainter, QPixmap
-from PyQt6.QtNetwork import (QAbstractSocket, QHostAddress, QNetworkAccessManager, QNetworkReply,
+from PySide6.QtCore import (QByteArray, QEvent, QLockFile, QObject, QPoint, QSize, QStandardPaths, Qt,
+                          QTimer, QUrl, ClassInfo, Signal, Slot)
+from PySide6.QtDBus import QDBusConnection, QDBusInterface
+from PySide6.QtGui import QAction, QActionGroup, QGuiApplication, QIcon, QPainter, QPixmap
+from PySide6.QtNetwork import (QAbstractSocket, QHostAddress, QNetworkAccessManager, QNetworkReply,
                              QNetworkRequest, QTcpSocket, QUdpSocket)
-from PyQt6.QtSvg import QSvgRenderer
-from PyQt6.QtWidgets import (QApplication, QButtonGroup, QInputDialog, QLabel, QMenu,
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QInputDialog, QLabel, QMenu,
                              QPushButton, QSlider, QStackedWidget, QStyle,
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.17"
+__version__ = "denon_remote.py 0.0.18"
 
 # --- Version history ----------------------------------------------------
+# v0.0.18: Moved from PyQt6 to PySide6
 # v0.0.17: Renamed to denon_remote.py; icons now loaded from art/
 
 APP_NAME = "DenonRemote"
@@ -163,7 +164,7 @@ class DeviceInfo:
 
 class Discovery(QObject):
     """Sends an SSDP search for Denon receivers and reports each one that answers."""
-    found = pyqtSignal(str)  # host
+    found = Signal(str)  # host
 
     SEARCH = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n"
               "MX: 2\r\nST: urn:schemas-denon-com:device:ACT-Denon:1\r\n\r\n").encode()
@@ -206,8 +207,8 @@ class Receiver(QObject):
     Denon receivers accept only one control connection at a time, and want a short
     pause between commands, so outgoing commands are queued.
     """
-    link_changed = pyqtSignal(bool)
-    message = pyqtSignal(str)
+    link_changed = Signal(bool)
+    message = Signal(str)
 
     def __init__(self, host: str = "", port: int = PORT, parent=None):
         super().__init__(parent)
@@ -296,9 +297,9 @@ class Receiver(QObject):
 
 class State(QObject):
     """What the receiver last told us, plus the commands that act on it."""
-    changed = pyqtSignal()
-    info_changed = pyqtSignal()
-    device_info = pyqtSignal(dict)
+    changed = Signal()
+    info_changed = Signal()
+    device_info = Signal(dict)
 
     QUERIES = ["PW?", "ZM?", "MV?", "MU?", "SI?", "MS?", "MSQUICK ?", "SSVCTZMA ?",
                "SSFUN ?", "SSSOD ?", "Z2?", "Z2MU?", "MNMEN?"]
@@ -610,7 +611,7 @@ class State(QObject):
 
 # --- window position ----------------------------------------------------------
 
-@pyqtClassInfo("D-Bus Interface", "org.denonremote.Position")
+@ClassInfo({"D-Bus Interface": "org.denonremote.Position"})
 class PositionSaver(QObject):
     """Remembers the window position across hides and logins.
 
@@ -675,7 +676,7 @@ for (const w of workspace.windowList()) {{
         else:
             self._finish()
 
-    @pyqtSlot(str)
+    @Slot(str)
     def setPosition(self, value: str):
         if re.fullmatch(r"-?\d+,-?\d+", value):
             try:
@@ -919,7 +920,7 @@ def fill_mode_menu(menu: QMenu, state: State, with_groups: bool = False):
 
 
 class RemoteWindow(QWidget):
-    address_requested = pyqtSignal()
+    address_requested = Signal()
 
     def __init__(self, state: State):
         super().__init__()
