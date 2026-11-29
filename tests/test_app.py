@@ -20,9 +20,10 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 0.0.20"
+__version__ = "test_app.py 0.0.24"
 
 # --- Version history ----------------------------------------------------
+# v0.0.24: The sound modes are checked in the window's list instead of the drop-down
 # v0.0.20: Tests "Start at login"
 # v0.0.19: Tests that the app creates its KWin rule
 # v0.0.18: PySide6; spin() waits in an event loop, which lets the fake receiver's thread run
@@ -83,7 +84,7 @@ check("volume limit from receiver", w.slider.maximum() == 80 and w.slider.value(
 check("volume label", w.volume_label.text() == "50")
 check("top bar shows renamed input", w.source_label.text() == "SHIELD")
 check("favorite tile uses receiver name", w.tiles["SAT/CBL"].text().strip() == "SHIELD")
-check("mode label from receiver", until(lambda: w.mode_label.text() == "Dolby Atmos/DSurr"))
+check("mode label from receiver", until(lambda: w.active_mode() == "Dolby Atmos/DSurr"))
 check("tooltip", "SHIELD" in a.tray.icon.toolTip() and "AVC-X3900H" in a.tray.icon.toolTip())
 check("mac remembered", until(lambda: o.load_config().get("mac") == "000678E95350"))
 # --- inputs -------------------------------------------------------------------
@@ -151,12 +152,12 @@ f.received.clear()
 mode_buttons = {b.text(): b for b in w.main_only.findChildren(QPushButton) if b.text() in ("Movie", "Music", "Game", "Pure")}
 mode_buttons["Music"].click()
 check("Music mode", until(lambda: "MSMUSIC" in f.commands))
-check("mode label updates", until(lambda: w.mode_label.text() == "Stereo"))
+check("mode label updates", until(lambda: w.active_mode() == "Stereo"))
 mode_buttons["Pure"].click()
 check("Pure sends Pure Direct", until(lambda: "MSPURE DIRECT" in f.commands))
-check("mode name without receiver description", until(lambda: w.mode_label.text() == "Pure Direct"))
+check("mode name without receiver description", until(lambda: w.mode_name.text() == "Pure Direct"))
 mode_buttons["Game"].click()
-check("mode label from OPSMLALL", until(lambda: w.mode_label.text() == "Game Surround"))
+check("mode label from OPSMLALL", until(lambda: w.mode_name.text() == "Game Surround"))
 w.mode_tiles[6].click()
 check("Multi Ch Stereo tile", until(lambda: "MSMCH STEREO" in f.commands))
 w.quick_buttons[1].click()
@@ -181,35 +182,53 @@ check("setup menu closes", until(lambda: f.state["MNMEN"] == "OFF"))
 
 # --- picking from the receiver's own sound mode list -----------------------------
 mode_buttons["Movie"].click()
-check("back to Dolby Atmos/DSurr", until(lambda: w.mode_label.text() == "Dolby Atmos/DSurr"))
+check("back to Dolby Atmos/DSurr", until(lambda: w.active_mode() == "Dolby Atmos/DSurr"))
 check("receiver's mode list known", until(lambda: s.mode_options == [n for n, _ in __import__("fake_receiver").MODE_LIST]))
-o.fill_mode_menu(w.mode_menu, s)
-items = {x.text(): x for x in w.mode_menu.actions()}
-check("menu lists the receiver's modes", list(items)[:3] == ["Stereo", "Dolby Audio - Dolby Digital Plus", "Dolby Atmos/DSurr"])
-check("current mode ticked", items["Dolby Atmos/DSurr"].isChecked() and not items["Stereo"].isChecked())
+items = {w.mode_list.item(i).text(): w.mode_list.item(i) for i in range(w.mode_list.count())}
+check("list shows the receiver's modes", list(items) == [n for n, _ in __import__("fake_receiver").MODE_LIST])
+check("active mode lit", w.active_mode() == "Dolby Atmos/DSurr")
+check("no drop-down left", not hasattr(w, "mode_label"))
+w.mode_list.setFixedHeight(66)  # room for 3 lines: the lit line must still be in view after a change
+s.mode_label = "Mono Movie"
+w.refresh()
+lit = w.mode_list.visualItemRect(items["Mono Movie"])
+check("lit line scrolled into view", w.mode_list.viewport().rect().contains(lit))
+options = s.mode_options
+s.mode_options = list(reversed(options))  # a new list (another input) that holds the same mode elsewhere
+w.refresh()
+lit = w.mode_list.visualItemRect(w.mode_list.findItems("Mono Movie", Qt.MatchFlag.MatchExactly)[0])
+check("lit line in view after a new list", w.mode_list.viewport().rect().contains(lit))
+s.mode_options = options
+w.refresh()
+items = {w.mode_list.item(i).text(): w.mode_list.item(i) for i in range(w.mode_list.count())}
+s.mode_label = "Dolby Atmos/DSurr"
+w.mode_list.setFixedHeight(152)
+w.mode_list.scrollToTop()
+w.refresh()
 f.received.clear()
-items["Dolby Audio - Dolby Digital Plus"].trigger()
-check("Dolby variant reached by stepping", until(lambda: w.mode_label.text() == "Dolby Audio - Dolby Digital Plus" and s._mode_target is None, 8000))
+spot = w.mode_list.visualItemRect(items["Dolby Audio - Dolby Digital Plus"]).center()
+QTest.mouseClick(w.mode_list.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, spot)
+check("Dolby variant reached by stepping", until(lambda: w.active_mode() == "Dolby Audio - Dolby Digital Plus" and s._mode_target is None, 8000))
 check("one step left", [m for m in f.commands if m.startswith("MS")] == ["MSLEFT"])
 f.received.clear()
 s.select_mode_option("Mono Movie")
-check("direct command for Mono Movie", until(lambda: w.mode_label.text() == "Mono Movie" and s._mode_target is None, 8000)
+check("direct command for Mono Movie", until(lambda: w.active_mode() == "Mono Movie" and s._mode_target is None, 8000)
       and [m for m in f.commands if m.startswith("MS")] == ["MSMONO MOVIE"])
 f.received.clear()
 s.select_mode_option("Dolby Atmos/DSurr")
-check("long way back by steps", until(lambda: w.mode_label.text() == "Dolby Atmos/DSurr" and s._mode_target is None, 12000)
+check("long way back by steps", until(lambda: w.active_mode() == "Dolby Atmos/DSurr" and s._mode_target is None, 12000)
       and [m for m in f.commands if m.startswith("MS")] == ["MSLEFT"] * 4)
 f.ignore = {"AURO2DSURR"}
 f.received.clear()
 s.select_mode_option("AURO Surround")
-check("falls back to steps when a direct command is refused", until(lambda: w.mode_label.text() == "AURO Surround" and s._mode_target is None, 15000)
+check("falls back to steps when a direct command is refused", until(lambda: w.active_mode() == "AURO Surround" and s._mode_target is None, 15000)
       and [m for m in f.commands if m.startswith("MS")] == ["MSAURO2DSURR", "MSRIGHT", "MSRIGHT"])
 f.ignore = set()
 spin(o.LIST_QUERY_MS + 400)
 s.select_mode_option("Nonexistent mode")
 check("unknown entry ignored", s._mode_target is None)
 mode_buttons["Movie"].click()
-until(lambda: w.mode_label.text() == "Dolby Atmos/DSurr")
+until(lambda: w.active_mode() == "Dolby Atmos/DSurr")
 a.tray.mode_menu.aboutToShow.emit()
 tray_modes = [x.text() for x in a.tray.mode_menu.actions() if x.text()]
 check("tray menu has the list and the groups", tray_modes[:2] == ["Stereo", "Dolby Audio - Dolby Digital Plus"]

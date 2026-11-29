@@ -42,3 +42,12 @@ every package is now kept as a wheel. The packages were built and the unpacked p
 The remote window's title bar shows "Denon Remote <version>", the version read from `pyproject.toml`, which now also
 goes into the program folder of the packages and into the copy `install.sh` installs. The application display name
 is the same text, so Qt adds nothing after it; the "Receiver address" dialog carries the same title.
+
+## 2026-11-29, 0.0.24: the sound modes as a list
+
+The receiver's sound modes for the current input are plain lines right of the arrow cross, as in the owner's
+mockup: a click selects that mode, the active one is lit in the app's blue, a longer list scrolls with the wheel. The current mode is named
+above the list as plain text, also a mode the list does not hold (Pure Direct); the lit line scrolls into view. The
+drop-down under Movie, Music, Game and Pure is gone; the tray menu keeps its "Sound mode" submenu. A style rule for the
+list's lines (`::item` with a height or padding) hides the lit line, so the line height is set in code. The private
+release script now raises the version by one before its commit when code changed and the version was not raised yet.

@@ -19,18 +19,20 @@ from pathlib import Path
 from PySide6.QtCore import (QByteArray, QEvent, QLockFile, QObject, QPoint, QSize, QStandardPaths, Qt,
                           QTimer, QUrl, ClassInfo, Signal, Slot)
 from PySide6.QtDBus import QDBusConnection, QDBusInterface
-from PySide6.QtGui import QAction, QActionGroup, QGuiApplication, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtNetwork import (QAbstractSocket, QHostAddress, QNetworkAccessManager, QNetworkReply,
                              QNetworkRequest, QTcpSocket, QUdpSocket)
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QInputDialog, QLabel, QMenu,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QInputDialog, QLabel, QListWidget, QMenu,
                              QPushButton, QSlider, QStackedWidget, QStyle,
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.23"
+__version__ = "denon_remote.py 0.0.24"
 
 # --- Version history ----------------------------------------------------
+# v0.0.24: The sound modes are a clickable list right of the arrow cross, no longer a drop-down; the current mode
+#          stays named as plain text under Movie, Music, Game and Pure
 # v0.0.23: The window title is "Denon Remote <version>", the version read from pyproject.toml
 # v0.0.20: "Start at login" in the tray menu
 # v0.0.19: On KDE Wayland the app creates its own KWin window rule when it is missing
@@ -826,10 +828,11 @@ QPushButton:pressed {{ background: {C["tile_pressed"]}; }}
 QPushButton:checked {{ background: {C["accent"]}; color: #ffffff; }}
 QPushButton:disabled {{ background: {C["tile_disabled"]}; color: {C["text_disabled"]}; }}
 #tile {{ font-size: 13px; text-align: left; padding-left: 10px; }}
-#modepick {{ background: transparent; color: {C["text_dim"]}; font-size: 14px; padding: 0 18px; }}
-#modepick:hover {{ background: {C["tile"]}; color: {C["text"]}; }}
-#modepick:disabled {{ background: transparent; color: {C["text_disabled"]}; }}
-#modepick::menu-indicator {{ subcontrol-position: right center; subcontrol-origin: padding; right: 6px; }}
+#modelist {{ background: transparent; color: {C["text"]}; border: none; outline: none; font-size: 14px; }}
+#modelist::item:hover {{ background: {C["tile"]}; }}  /* no other ::item rule: it would hide the lit line */
+#modelist:disabled {{ color: {C["text_disabled"]}; }}
+#modename {{ color: {C["text_dim"]}; font-size: 14px; }}
+#modename:disabled {{ color: {C["text_disabled"]}; }}
 #pad {{ background: {C["tile"]}; border: 1px solid {C["border"]}; }}
 #pad:hover {{ background: {C["tile_hover"]}; }}
 #pad:pressed {{ background: {C["tile_pressed"]}; }}
@@ -1084,12 +1087,15 @@ class RemoteWindow(QWidget):
         for index, (label, code) in enumerate(MAIN_MODES):
             button = at(QPushButton(label, area), 90 + index * 128, 344, 120, 32)
             button.clicked.connect(lambda _c, c=code: self.state.set_mode(c))
-        # The current mode; clicking it lists every mode the receiver offers for this input.
-        self.mode_label = at(QPushButton(area, objectName="modepick"), 142, 424, 400, 32)
-        self.mode_label.setToolTip("Choose a sound mode")
-        self.mode_menu = QMenu(self.mode_label)
-        self.mode_menu.aboutToShow.connect(lambda: fill_mode_menu(self.mode_menu, self.state))
-        self.mode_label.setMenu(self.mode_menu)
+        # The current mode by name: also a mode the receiver's list does not hold (Pure Direct), or before the list came.
+        self.mode_name = at(QLabel(area, objectName="modename"), 265, 424, 255, 32)
+        # Every mode the receiver offers for this input, one per line; a click selects it, the active one is lit.
+        self.mode_list = at(QListWidget(area, objectName="modelist"), 262, 466, 258, 152)
+        self.mode_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.mode_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.mode_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.mode_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # the wheel scrolls it
+        self.mode_list.itemClicked.connect(lambda item: self.state.select_mode_option(item.text()))
 
         for icon, code, column, row in (("up", "MNCUP", 1, 0), ("left", "MNCLT", 0, 1), ("square", "MNENT", 1, 1),
                                         ("right", "MNCRT", 2, 1), ("down", "MNCDN", 1, 2)):
@@ -1344,7 +1350,32 @@ class RemoteWindow(QWidget):
             button.setChecked(state.quick == number)
 
         self.main_only.setEnabled(zone_id == 1 and main_on)
-        self.mode_label.setText(state.mode_name())
+        self.mode_name.setText(state.mode_name())
+        self._fill_mode_list(state)
+
+    def _fill_mode_list(self, state: State):
+        names = list(state.mode_options)
+        lit_before = self.active_mode()
+        rebuilt = names != [self.mode_list.item(i).text() for i in range(self.mode_list.count())]
+        if rebuilt:  # a new list starts at the top
+            self.mode_list.clear()
+            self.mode_list.addItems(names)
+            for i in range(self.mode_list.count()):
+                self.mode_list.item(i).setSizeHint(QSize(0, 22))
+        for i in range(self.mode_list.count()):
+            item = self.mode_list.item(i)
+            active = item.text() == state.mode_label
+            item.setData(Qt.ItemDataRole.UserRole, active)
+            # Only the active line has its own colours; the others follow the style (hover, disabled).
+            item.setData(Qt.ItemDataRole.BackgroundRole, QColor(C["accent"]) if active else None)
+            item.setData(Qt.ItemDataRole.ForegroundRole, QColor("#ffffff") if active else None)
+            if active and (rebuilt or item.text() != lit_before):  # only then: it never fights the user's scrolling
+                self.mode_list.scrollToItem(item)
+
+    def active_mode(self) -> str:
+        """The lit line of the sound mode list, "" when none is."""
+        return next((self.mode_list.item(i).text() for i in range(self.mode_list.count())
+                     if self.mode_list.item(i).data(Qt.ItemDataRole.UserRole)), "")
 
     def setVisible(self, visible: bool):
         if visible and not self.isVisible() and self.saver:
