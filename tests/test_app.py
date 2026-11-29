@@ -20,9 +20,10 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 0.0.28"
+__version__ = "test_app.py 0.0.29"
 
 # --- Version history ----------------------------------------------------
+# v0.0.29: After a size change no part of the window is hidden
 # v0.0.28: Tests the interface size: the slider, applying on release, Left and Right, remembered
 # v0.0.27: The names are denon-remote; tests taking over the settings, autostart entry and KWin rule of denonremote
 # v0.0.26: The mode name checks read the app's mode name (the line above the list is gone)
@@ -342,6 +343,14 @@ o.CONFIG_PATH.write_bytes(saved_config)
 
 # --- Interface size ---------------------------------------------------------------
 win = a.window
+
+
+def parts_shown() -> bool:
+    return all(not part.isHidden() for part in win.findChildren(
+        o.QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly) if not part.isWindow())
+
+
+win.show()
 check("design size at 100%", (win.width(), win.height()) == (680, 688))
 win.open_size()
 size_slider = win.size_flyout.slider
@@ -353,7 +362,7 @@ until(lambda: False, 100)
 check("dragging only shows the percentage", win.size_flyout.label.text() == "150%" and win.width() == 680)
 size_slider.setSliderDown(False)  # the mouse button is released
 check("release applies the size", until(lambda: (win.width(), win.height()) == (1020, 1032))
-      and o.load_config().get("size") == 150 and win.size_flyout.isVisible())
+      and o.load_config().get("size") == 150 and win.size_flyout.isVisible() and parts_shown())
 QTest.keyClick(win, Qt.Key.Key_Right)
 check("Right adds 5%", until(lambda: win.width() == o.px(680) == 1054) and o.load_config().get("size") == 155)
 QTest.keyClick(win, Qt.Key.Key_Left)
@@ -365,7 +374,8 @@ check("bad saved size gives 100%", [o.valid_size(v) for v in (None, "150", 300, 
       and o.valid_size(72) == 70)
 win.open_size()
 win.size_flyout.slider.setValue(20)  # a wheel notch or a click on the track applies at once
-check("back to 100%", until(lambda: (win.width(), win.height()) == (680, 688)) and o.load_config().get("size") == 100)
+check("back to 100%", until(lambda: (win.width(), win.height()) == (680, 688)) and o.load_config().get("size") == 100
+      and parts_shown())
 win.close_size()
 
 print("FAILED" if fails else "ALL PASSED", fails)

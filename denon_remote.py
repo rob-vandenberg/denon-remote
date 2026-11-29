@@ -28,9 +28,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QI
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.28"
+__version__ = "denon_remote.py 0.0.29"
 
 # --- Version history ----------------------------------------------------
+# v0.0.29: After a size change the window shows all its parts (Qt hides parts made in a visible window)
 # v0.0.28: Interface size from 50% to 200%: an icon in the bottom bar opens a slider; the whole window takes the
 #          size when the mouse button is released (or at a click on the track, a wheel notch, Left or Right)
 # v0.0.27: The app id, menu entry, icon, window class and settings folder are named denon-remote; the settings,
@@ -1286,6 +1287,9 @@ class RemoteWindow(QWidget):
         self.input_group.deleteLater()
         self._delete(self.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly))
         self._build()
+        for part in self.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            if not part.isWindow():  # made in a window already shown: Qt keeps it hidden until told (not the flyouts)
+                part.show()
         self.rebuild()
         self.show_page(page)
         if reopen:

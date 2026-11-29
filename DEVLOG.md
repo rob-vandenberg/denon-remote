@@ -80,3 +80,9 @@ A new icon left in the bottom bar (x 332) opens a flyout like the volume flyout:
 goes through one factor, so the measured design keeps its proportions. While dragging only the percentage changes;
 on release (or a click on the track, a wheel notch, Left or Right) the window is built again at the new size, on the
 same page and zone, with the flyout open again. The size is saved as "size" in config.json.
+
+## 2026-11-29, 0.0.29: the window shows all its parts after a size change
+
+After a size change only the bottom bar showed, also after hiding to the tray and showing again: parts made inside a
+window that is already shown stay hidden in Qt until they are shown themselves. They are now shown right after they
+are built; a test checks that no part of the window is hidden after a size change.
