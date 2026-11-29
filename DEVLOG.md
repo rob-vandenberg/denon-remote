@@ -28,3 +28,11 @@ The tray menu has a tick-box "Start at login", off by default. Ticked, it writes
 (a copy of the menu entry, or a small entry that starts this same copy when there is no menu entry); unticked, it
 removes it, together with an old `denremote.desktop` from the earlier name. The tick shows whether such a file
 exists, so an autostart set by `install.sh` shows ticked. When the file cannot be written, the tray shows why.
+
+## 2026-11-29, 0.0.21–0.0.22: the .deb and .rpm
+
+`packaging/` holds the Linux build, adapted from chrono-mail: Nuitka 4.2.2 compiles `denon_remote.py` with PySide6
+6.12.0 and the icons in an Ubuntu 22.04 container (podman); nFPM makes `dist/denon-remote_<version>_amd64.deb` and
+`_x86_64.rpm`. A private release script in the project root commits open changes, builds both packages and starts
+each in a bare Ubuntu 22.04 and Fedora 43 container. 0.0.22: the first build failed because Nuitka comes as source;
+every package is now kept as a wheel. The packages were built and the unpacked program started headless.

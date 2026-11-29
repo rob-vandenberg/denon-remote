@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # --- Version ------------------------------------------------------------
-# build_in_container.sh 0.0.21
+# build_in_container.sh 0.0.22
 # --- Version history ----------------------------------------------------
+# v0.0.22: Every package is kept as a wheel, so Nuitka (which comes as source) installs without PyPI
 # v0.0.21: Initial: compiles denon_remote.py with Nuitka into one program folder, with its own Python and PySide6
 #
 # Runs inside the builder image started by build_linux.sh: /src is the project (read only), /out receives the program
@@ -18,7 +19,8 @@ python3.14 -m venv /work/venv
 WANTED=(nuitka==4.2.2 ordered-set zstandard PySide6==6.12.0)
 mkdir -p /cache/wheels
 if ! /work/venv/bin/pip install -q --no-index --find-links /cache/wheels "${WANTED[@]}" 2>/dev/null; then
-    /work/venv/bin/pip download -q --dest /cache/wheels "${WANTED[@]}"
+    # Nuitka comes as source: kept as a wheel, it installs later without PyPI (a source package would need setuptools).
+    /work/venv/bin/pip wheel -q --wheel-dir /cache/wheels "${WANTED[@]}"
     /work/venv/bin/pip install -q --no-index --find-links /cache/wheels "${WANTED[@]}"
 fi
 
