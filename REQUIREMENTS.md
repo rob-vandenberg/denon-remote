@@ -37,8 +37,8 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
    and sends a drag in throttled steps ending on the final value. It shows dB when the receiver uses dB. The volume
    limit comes from the receiver.
 4. Sound modes: Movie, Music, Game, Pure (Pure Direct), and the receiver's full list for the current input as plain
-   lines right of the arrow cross, one per line, no drop-down: a click selects that mode, the active one is lit (and
-   scrolled into view), a longer list scrolls with the wheel. The current mode is named above the list as plain
+   lines right of the arrow cross, one per line, no drop-down: a click selects that mode; the other modes are light
+   grey, the active one is white with a small white dot in front (and scrolled into view); a longer list scrolls with the wheel. The current mode is named above the list as plain
    text, also when the receiver's list does not hold it (Pure Direct). A mode is reached by a direct command where the receiver accepts one, otherwise
    by stepping.
 5. Zones: Zone 2 (and further zones the receiver reports) with their own power, input and volume; switching zone off

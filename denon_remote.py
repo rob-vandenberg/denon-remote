@@ -28,9 +28,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QI
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.24"
+__version__ = "denon_remote.py 0.0.25"
 
 # --- Version history ----------------------------------------------------
+# v0.0.25: The sound mode list starts further left; other modes light grey, the active one white with a white dot
 # v0.0.24: The sound modes are a clickable list right of the arrow cross, no longer a drop-down; the current mode
 #          stays named as plain text under Movie, Music, Game and Pure
 # v0.0.23: The window title is "Denon Remote <version>", the version read from pyproject.toml
@@ -828,8 +829,8 @@ QPushButton:pressed {{ background: {C["tile_pressed"]}; }}
 QPushButton:checked {{ background: {C["accent"]}; color: #ffffff; }}
 QPushButton:disabled {{ background: {C["tile_disabled"]}; color: {C["text_disabled"]}; }}
 #tile {{ font-size: 13px; text-align: left; padding-left: 10px; }}
-#modelist {{ background: transparent; color: {C["text"]}; border: none; outline: none; font-size: 14px; }}
-#modelist::item:hover {{ background: {C["tile"]}; }}  /* no other ::item rule: it would hide the lit line */
+#modelist {{ background: transparent; color: {C["text_dim"]}; border: none; outline: none; font-size: 14px; }}
+#modelist::item:hover {{ color: {C["text"]}; }}  /* no other ::item rule: it would hide the active line's colour */
 #modelist:disabled {{ color: {C["text_disabled"]}; }}
 #modename {{ color: {C["text_dim"]}; font-size: 14px; }}
 #modename:disabled {{ color: {C["text_disabled"]}; }}
@@ -882,6 +883,20 @@ def svg_pixmap(name: str, color: str, size: int) -> QPixmap:
     QSvgRenderer(QByteArray(svg.encode())).render(painter)
     painter.end()
     return pixmap
+
+
+def mode_dot(on: bool) -> QIcon:
+    """The small white dot before the active sound mode; an empty one of the same size keeps the other names in line."""
+    pixmap = QPixmap(10, 10)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    if on:
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#ffffff"))
+        painter.drawEllipse(2, 2, 6, 6)
+        painter.end()
+    return QIcon(pixmap)
 
 
 def svg_icon(name: str, color: str = COLORS["icon"], size: int = 24, checked: str = "") -> QIcon:
@@ -1088,9 +1103,10 @@ class RemoteWindow(QWidget):
             button = at(QPushButton(label, area), 90 + index * 128, 344, 120, 32)
             button.clicked.connect(lambda _c, c=code: self.state.set_mode(c))
         # The current mode by name: also a mode the receiver's list does not hold (Pure Direct), or before the list came.
-        self.mode_name = at(QLabel(area, objectName="modename"), 265, 424, 255, 32)
+        self.mode_name = at(QLabel(area, objectName="modename"), 200, 424, 320, 32)
         # Every mode the receiver offers for this input, one per line; a click selects it, the active one is lit.
-        self.mode_list = at(QListWidget(area, objectName="modelist"), 262, 466, 258, 152)
+        self.mode_list = at(QListWidget(area, objectName="modelist"), 197, 466, 323, 152)
+        self.mode_list.setIconSize(QSize(10, 10))
         self.mode_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.mode_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.mode_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -1362,13 +1378,14 @@ class RemoteWindow(QWidget):
             self.mode_list.addItems(names)
             for i in range(self.mode_list.count()):
                 self.mode_list.item(i).setSizeHint(QSize(0, 22))
+                self.mode_list.item(i).setIcon(mode_dot(False))  # room for the dot on every line keeps the names in line
         for i in range(self.mode_list.count()):
             item = self.mode_list.item(i)
             active = item.text() == state.mode_label
             item.setData(Qt.ItemDataRole.UserRole, active)
-            # Only the active line has its own colours; the others follow the style (hover, disabled).
-            item.setData(Qt.ItemDataRole.BackgroundRole, QColor(C["accent"]) if active else None)
+            # Only the active line has its own colour and the dot; the others follow the style (grey, hover, disabled).
             item.setData(Qt.ItemDataRole.ForegroundRole, QColor("#ffffff") if active else None)
+            item.setIcon(mode_dot(active))
             if active and (rebuilt or item.text() != lit_before):  # only then: it never fights the user's scrolling
                 self.mode_list.scrollToItem(item)
 

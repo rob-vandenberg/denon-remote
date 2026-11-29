@@ -51,3 +51,9 @@ above the list as plain text, also a mode the list does not hold (Pure Direct); 
 drop-down under Movie, Music, Game and Pure is gone; the tray menu keeps its "Sound mode" submenu. A style rule for the
 list's lines (`::item` with a height or padding) hides the lit line, so the line height is set in code. The private
 release script now raises the version by one before its commit when code changed and the version was not raised yet.
+
+## 2026-11-29, 0.0.25: a quieter sound mode list
+
+The list and the mode name above it start right after the arrow cross (x 200). No blue bar any more: the other modes
+are light grey, the active one white with a small white dot in front; every line keeps room for the dot, so the names
+stay in line. A line under the mouse turns white.

@@ -20,9 +20,10 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 0.0.24"
+__version__ = "test_app.py 0.0.25"
 
 # --- Version history ----------------------------------------------------
+# v0.0.25: The active mode is white with a dot
 # v0.0.24: The sound modes are checked in the window's list instead of the drop-down
 # v0.0.20: Tests "Start at login"
 # v0.0.19: Tests that the app creates its KWin rule
@@ -186,7 +187,10 @@ check("back to Dolby Atmos/DSurr", until(lambda: w.active_mode() == "Dolby Atmos
 check("receiver's mode list known", until(lambda: s.mode_options == [n for n, _ in __import__("fake_receiver").MODE_LIST]))
 items = {w.mode_list.item(i).text(): w.mode_list.item(i) for i in range(w.mode_list.count())}
 check("list shows the receiver's modes", list(items) == [n for n, _ in __import__("fake_receiver").MODE_LIST])
-check("active mode lit", w.active_mode() == "Dolby Atmos/DSurr")
+check("active mode white with a dot", w.active_mode() == "Dolby Atmos/DSurr"
+      and items["Dolby Atmos/DSurr"].foreground().color().name() == "#ffffff"
+      and not items["Dolby Atmos/DSurr"].icon().pixmap(10, 10).toImage().pixelColor(5, 5).alpha() == 0
+      and items["Stereo"].icon().pixmap(10, 10).toImage().pixelColor(5, 5).alpha() == 0)
 check("no drop-down left", not hasattr(w, "mode_label"))
 w.mode_list.setFixedHeight(66)  # room for 3 lines: the lit line must still be in view after a change
 s.mode_label = "Mono Movie"
