@@ -9,6 +9,7 @@ import time
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
+os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"]  # Windows keeps the settings here; never the real ones
 sys.path.insert(0, ".")
 sys.path.insert(0, "tests")
 from PySide6.QtCore import QEventLoop, QPoint, QPointF, Qt, QTimer  # noqa: E402
@@ -20,9 +21,11 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 0.0.29"
+__version__ = "test_app.py 0.0.30"
 
 # --- Version history ----------------------------------------------------
+# v0.0.30: Runs on Windows too: the KWin rule and the autostart file on Linux only, the Run key on Windows;
+#          Qt gets -nograb
 # v0.0.29: After a size change no part of the window is hidden
 # v0.0.28: Tests the interface size: the slider, applying on release, Left and Right, remembered
 # v0.0.27: The names are denon-remote; tests taking over the settings, autostart entry and KWin rule of denonremote
@@ -289,49 +292,64 @@ check("survives odd messages", s.volume.get(1) == 100 and s.source.get(2) == "CD
 
 # --- X11 position -------------------------------------------------------------
 saver = o.PositionSaver(None, a.store_position)
-saver.x11, saver.enabled = True, False
+saver.places_itself, saver.enabled = True, False
 saved = []
 saver.capture(QPoint(12, 34), lambda: saved.append(1))
-check("x11 stores position", saved == [1] and o.load_config().get("window") == [12, 34])
+check("x11 and Windows store the position", saved == [1] and o.load_config().get("window") == [12, 34])
 
 # --- KWin rule (KDE Wayland) --------------------------------------------------
-rules_file = os.path.join(os.environ["XDG_CONFIG_HOME"], "kwinrulesrc")
-with open(rules_file, "w") as handle:
-    handle.write("[General]\ncount=2\nrules=other-rule,denonremote-position\n\n[other-rule]\n"
-                 "Description=Someone else's rule\n\n[denonremote-position]\nDescription=DenonRemote window position\n"
-                 "position=10,20\npositionrule=4\ntypes=1\nwmclass=denonremote\nwmclassmatch=1\n")
-created = o.ensure_kwin_rule()
-again = o.ensure_kwin_rule()
-text = open(rules_file).read()
-check("kwin rule created", created and "[denon-remote-position]" in text and "wmclass=denon-remote" in text
-      and "positionrule=4" in text)
-check("kwin rule keeps other rules", "rules=other-rule,denon-remote-position" in text and "count=2" in text
-      and "[other-rule]" in text)
-check("kwin rule made only once", not again and text.count("[denon-remote-position]") == 1)
-check("old kwin rule removed, its position kept", "denonremote" not in text and "position=10,20" in text)
+if o.LINUX:
+    rules_file = os.path.join(os.environ["XDG_CONFIG_HOME"], "kwinrulesrc")
+    with open(rules_file, "w") as handle:
+        handle.write("[General]\ncount=2\nrules=other-rule,denonremote-position\n\n[other-rule]\n"
+                     "Description=Someone else's rule\n\n[denonremote-position]\nDescription=DenonRemote window position\n"
+                     "position=10,20\npositionrule=4\ntypes=1\nwmclass=denonremote\nwmclassmatch=1\n")
+    created = o.ensure_kwin_rule()
+    again = o.ensure_kwin_rule()
+    text = open(rules_file).read()
+    check("kwin rule created", created and "[denon-remote-position]" in text and "wmclass=denon-remote" in text
+          and "positionrule=4" in text)
+    check("kwin rule keeps other rules", "rules=other-rule,denon-remote-position" in text and "count=2" in text
+          and "[other-rule]" in text)
+    check("kwin rule made only once", not again and text.count("[denon-remote-position]") == 1)
+    check("old kwin rule removed, its position kept", "denonremote" not in text and "position=10,20" in text)
 
 # --- Start at login -------------------------------------------------------------
 login = next(x for x in a.tray.menu.actions() if x.text() == "Start at login")
-check("start at login off by default", not login.isChecked() and not o.AUTOSTART_PATH.exists())
-login.trigger()
-check("start at login on", login.isChecked() and "Exec=" in o.AUTOSTART_PATH.read_text())
-login.trigger()
-check("start at login off again", not login.isChecked() and not o.AUTOSTART_PATH.exists())
-old_auto = o.OLD_AUTOSTART_PATHS[0]
-old_auto.parent.mkdir(parents=True, exist_ok=True)
-old_auto.write_text("[Desktop Entry]\n")
-a.tray._show_autostart()
-check("old autostart entry counts as on", login.isChecked())
-login.trigger()
-check("unticking removes the old entry too", not login.isChecked() and not old_auto.exists())
-old_auto.write_text("[Desktop Entry]\n")
-o.move_old_autostart()
-check("old autostart entry renamed", o.AUTOSTART_PATH.exists() and not old_auto.exists())
-o.set_autostart(False)
-os.chmod(o.AUTOSTART_PATH.parent, 0o500)  # a folder the app cannot write to
-login.trigger()
-os.chmod(o.AUTOSTART_PATH.parent, 0o700)
-check("failed write leaves the tick off", not login.isChecked() and not o.AUTOSTART_PATH.exists())
+if not o.WINDOWS:
+    check("start at login off by default", not login.isChecked() and not o.AUTOSTART_PATH.exists())
+    login.trigger()
+    check("start at login on", login.isChecked() and "Exec=" in o.AUTOSTART_PATH.read_text())
+    login.trigger()
+    check("start at login off again", not login.isChecked() and not o.AUTOSTART_PATH.exists())
+    old_auto = o.OLD_AUTOSTART_PATHS[0]
+    old_auto.parent.mkdir(parents=True, exist_ok=True)
+    old_auto.write_text("[Desktop Entry]\n")
+    a.tray._show_autostart()
+    check("old autostart entry counts as on", login.isChecked())
+    login.trigger()
+    check("unticking removes the old entry too", not login.isChecked() and not old_auto.exists())
+    old_auto.write_text("[Desktop Entry]\n")
+    o.move_old_autostart()
+    check("old autostart entry renamed", o.AUTOSTART_PATH.exists() and not old_auto.exists())
+    o.set_autostart(False)
+    os.chmod(o.AUTOSTART_PATH.parent, 0o500)  # a folder the app cannot write to
+    login.trigger()
+    os.chmod(o.AUTOSTART_PATH.parent, 0o700)
+    check("failed write leaves the tick off", not login.isChecked() and not o.AUTOSTART_PATH.exists())
+else:
+    import winreg
+    o.RUN_KEY = r"Software\denon-remote-test\Run"  # never the real Run key
+    a.tray._show_autostart()
+    check("start at login off by default", not login.isChecked() and not o.autostart_enabled())
+    login.trigger()
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, o.RUN_KEY) as key:
+        command = winreg.QueryValueEx(key, o.RUN_NAME)[0]
+    check("start at login on", login.isChecked() and command == o.start_command())
+    login.trigger()
+    check("start at login off again", not login.isChecked() and not o.autostart_enabled())
+    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, o.RUN_KEY)
+    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, r"Software\denon-remote-test")
 
 # --- Settings of the old name ---------------------------------------------------
 saved_config = o.CONFIG_PATH.read_bytes()
@@ -377,6 +395,9 @@ win.size_flyout.slider.setValue(20)  # a wheel notch or a click on the track app
 check("back to 100%", until(lambda: (win.width(), win.height()) == (680, 688)) and o.load_config().get("size") == 100
       and parts_shown())
 win.close_size()
+
+# --- Qt gets -nograb (L-10) -------------------------------------------------------
+check("qt gets -nograb", "-nograb" in o.qt_arguments() and o.qt_arguments()[0] == sys.argv[0])
 
 print("FAILED" if fails else "ALL PASSED", fails)
 os._exit(1 if fails else 0)

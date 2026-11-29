@@ -9,3 +9,5 @@ __pycache__/
 PROJECT-RULES.md
 .venv/
 build-*.sh
+build-release.bat
+push-to-development.sh

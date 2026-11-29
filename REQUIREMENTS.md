@@ -52,11 +52,13 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
 1. Commands to the receiver are paced, so the receiver never drops one.
 2. At startup the app only asks; it never changes anything on the receiver by itself.
 3. Only one copy runs at a time; a second start says so and quits.
-4. The window keeps its position across hides and logins, on X11 and on KDE Wayland. On X11 the app stores and
-   restores the position itself; on KDE Wayland it stores it in a KWin window rule, which the app creates itself when
+4. The window keeps its position across hides and logins, on X11, on KDE Wayland and on Windows. On X11 and Windows
+   the app stores and restores the position itself; on KDE Wayland it stores it in a KWin window rule, which the app creates itself when
    it is missing.
-5. "Start at login" in the tray menu, off by default, lets the user choose whether the app starts when they log in.
-6. The settings (address, MAC, model, window position) live in the user's configuration folder; settings from the
+5. "Start at login" in the tray menu, off by default, lets the user choose whether the app starts when they log in
+   (on Windows through the user's startup list, the Run key).
+6. The settings (address, MAC, model, window position, size) live in the user's configuration folder (on Windows
+   `%APPDATA%\denon-remote`); settings from the
    earlier names "denonremote" and "DenRemote" are read when no new ones exist.
 
 ## 6. Platforms and installation
@@ -65,4 +67,5 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
    on Wayland. The packages carry their own Python and Qt, so the user installs nothing else.
 2. `install.sh` keeps working as the older way to install for the current user, on the system's own Python and
    PySide6.
-3. Windows 10 and Windows 11: planned, after the Linux packages.
+3. Windows 10 and Windows 11: a setup made with Inno Setup (`denon-remote_<version>_x64_setup.exe`), with a Start
+   menu entry and an uninstaller, for all users or for the person alone; it carries its own Python and Qt.

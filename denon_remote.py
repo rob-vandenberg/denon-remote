@@ -11,26 +11,34 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import tomllib
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PySide6.QtCore import (QByteArray, QEvent, QLockFile, QObject, QPoint, QRectF, QSize, QStandardPaths, Qt,
-                          QTimer, QUrl, ClassInfo, Signal, Slot)
-from PySide6.QtDBus import QDBusConnection, QDBusInterface
+from PySide6.QtCore import (QByteArray, QCoreApplication, QDir, QEvent, QLockFile, QObject, QPoint, QRectF, QSize,
+                          QStandardPaths, Qt, QTimer, QUrl, ClassInfo, Signal, Slot)
 from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtNetwork import (QAbstractSocket, QHostAddress, QNetworkAccessManager, QNetworkReply,
                              QNetworkRequest, QTcpSocket, QUdpSocket)
 from PySide6.QtSvg import QSvgRenderer
+LINUX = sys.platform.startswith("linux")
+WINDOWS = sys.platform == "win32"
+if LINUX:  # D-Bus, and KWin behind it, exist on Linux only
+    from PySide6.QtDBus import QDBusConnection, QDBusInterface
+if WINDOWS:
+    import winreg
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QInputDialog, QLabel, QListWidget, QMenu,
                              QPushButton, QSlider, QStackedWidget, QStyle,
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.29"
+__version__ = "denon_remote.py 0.0.30"
 
 # --- Version history ----------------------------------------------------
+# v0.0.30: The buttons of the address dialog have room again; runs on Windows 10 and 11: settings in %APPDATA%, the window places itself, "Start at login" in the
+#          Run key, D-Bus and KWin on Linux only; Qt gets -nograb (L-10)
 # v0.0.29: After a size change the window shows all its parts (Qt hides parts made in a visible window)
 # v0.0.28: Interface size from 50% to 200%: an icon in the bottom bar opens a slider; the whole window takes the
 #          size when the mouse button is released (or at a click on the track, a wheel notch, Left or Right)
@@ -63,13 +71,16 @@ def project_version() -> str:
 TITLE = f"Denon Remote {project_version()}".strip()  # the title bar of the remote window
 PORT = 23               # Denon control protocol (telnet)
 INFO_PORT = 8080        # web interface; Deviceinfo.xml has the model and MAC address
-CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+CONFIG_HOME = (Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) if WINDOWS
+               else Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")))
 CONFIG_PATH = CONFIG_HOME / APP_ID / "config.json"
 # Read when CONFIG_PATH is missing, newest first: the old names denonremote and DenRemote.
 OLD_CONFIG_PATHS = (CONFIG_HOME / "denonremote" / "config.json", CONFIG_HOME / "denremote" / "config.json")
 AUTOSTART_PATH = CONFIG_HOME / "autostart" / f"{APP_ID}.desktop"  # the same file install.sh makes
 OLD_AUTOSTART_PATHS = (CONFIG_HOME / "autostart" / "denonremote.desktop",  # made under the old names
                        CONFIG_HOME / "autostart" / "denremote.desktop")
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"  # Windows: the user's programs started at login
+RUN_NAME = "Denon Remote"
 ICON_PATH = Path(__file__).resolve().parent / "art" / "denon-remote.svg"
 TRAY_ICON_PATH = ICON_PATH.with_name("denon-remote-tray.svg")  # simpler, made for 22 px
 
@@ -234,8 +245,7 @@ def fetch_device_info(network: QNetworkAccessManager, host: str, done):
 class Receiver(QObject):
     """TCP link to the receiver. Reconnects on its own for as long as the app runs.
 
-    Denon receivers accept only one control connection at a time, and want a short
-    pause between commands, so outgoing commands are queued.
+    Denon receivers want a short pause between commands, so outgoing commands are queued.
     """
     link_changed = Signal(bool)
     message = Signal(str)
@@ -699,10 +709,11 @@ for (const w of workspace.windowList()) {{
 
     def __init__(self, stored=None, store=None, parent=None):
         super().__init__(parent)
-        self.x11 = QGuiApplication.platformName() == "xcb"
+        # X11 and Windows let an app place its own window; Wayland does not.
+        self.places_itself = QGuiApplication.platformName() in ("xcb", "windows")
         self.stored, self.store = stored, store
-        self.bus = QDBusConnection.sessionBus()
-        self.enabled = (QGuiApplication.platformName().startswith("wayland")
+        self.bus = QDBusConnection.sessionBus() if LINUX else None
+        self.enabled = (LINUX and QGuiApplication.platformName().startswith("wayland")
                         and self.bus.isConnected() and self.bus.registerService(self.SERVICE)
                         and self.bus.registerObject("/Position", self,
                                                     QDBusConnection.RegisterOption.ExportAllSlots))
@@ -714,19 +725,19 @@ for (const w of workspace.windowList()) {{
         if self.enabled and ensure_kwin_rule():
             self._kwin("/KWin", "org.kde.KWin").call("reconfigure")  # KWin reads the new rule now
 
-    def _kwin(self, path: str, interface: str) -> QDBusInterface:
+    def _kwin(self, path: str, interface: str) -> "QDBusInterface":
         return QDBusInterface("org.kde.KWin", path, interface, self.bus)
 
     def place(self, window: QWidget):
-        """X11 only: put the window back, unless that spot is no longer on a screen."""
-        if self.x11 and self.stored:
+        """X11 and Windows: put the window back, unless that spot is no longer on a screen."""
+        if self.places_itself and self.stored:
             point = QPoint(*self.stored)
             if QGuiApplication.screenAt(point):
                 window.move(point)
 
     def capture(self, position: QPoint, done):
         """Save the position, then call done() whether or not that worked."""
-        if self.x11:
+        if self.places_itself:
             self.stored = [position.x(), position.y()]
             if self.store:
                 self.store(self.stored)
@@ -877,6 +888,7 @@ QPushButton:hover {{ background: {C["tile_hover"]}; }}
 QPushButton:pressed {{ background: {C["tile_pressed"]}; }}
 QPushButton:checked {{ background: {C["accent"]}; color: #ffffff; }}
 QPushButton:disabled {{ background: {C["tile_disabled"]}; color: {C["text_disabled"]}; }}
+QDialogButtonBox QPushButton {{ padding: {px(5)}px {px(16)}px; min-width: {px(60)}px; margin-left: {px(8)}px; }}
 #tile {{ font-size: {px(13)}px; text-align: left; padding-left: {px(10)}px; }}
 #modelist {{ background: transparent; color: {C["text_dim"]}; border: none; outline: none; font-size: {px(14)}px; }}
 #modelist::item:hover {{ color: {C["text"]}; }}  /* no other ::item rule: it would hide the active line's colour */
@@ -1678,13 +1690,43 @@ class Tray(QObject):
 
 # --- app ----------------------------------------------------------------------
 
+def start_command() -> str:
+    """The command that starts this same copy: the program, or Python with this file."""
+    if "__compiled__" in globals():
+        if WINDOWS:  # Qt knows the full path of the running program, whatever name it was started by
+            return f'"{QDir.toNativeSeparators(QCoreApplication.applicationFilePath())}"'
+        return f'"{os.path.abspath(sys.argv[0])}"'
+    python = Path(sys.executable)
+    if WINDOWS and python.with_name("pythonw.exe").exists():
+        python = python.with_name("pythonw.exe")  # no console window at login
+    return f'"{python}" "{Path(__file__).resolve()}"'
+
+
 def autostart_enabled() -> bool:
+    if WINDOWS:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+                winreg.QueryValueEx(key, RUN_NAME)
+            return True
+        except OSError:
+            return False
     return AUTOSTART_PATH.exists() or any(path.exists() for path in OLD_AUTOSTART_PATHS)
+
+
+def set_windows_autostart(on: bool):
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+        if on:
+            winreg.SetValueEx(key, RUN_NAME, 0, winreg.REG_SZ, start_command())
+        else:
+            try:
+                winreg.DeleteValue(key, RUN_NAME)
+            except FileNotFoundError:
+                pass
 
 
 def move_old_autostart():
     """An autostart entry of an old name becomes one of the current name, so it names the current menu entry."""
-    if not AUTOSTART_PATH.exists() and any(path.exists() for path in OLD_AUTOSTART_PATHS):
+    if not WINDOWS and not AUTOSTART_PATH.exists() and any(path.exists() for path in OLD_AUTOSTART_PATHS):
         set_autostart(True)
 
 
@@ -1693,6 +1735,9 @@ def set_autostart(on: bool) -> str:
 
     Returns what went wrong, or "" when it worked."""
     try:
+        if WINDOWS:
+            set_windows_autostart(on)
+            return ""
         if not on:
             for path in (AUTOSTART_PATH,) + OLD_AUTOSTART_PATHS:
                 path.unlink(missing_ok=True)
@@ -1701,9 +1746,7 @@ def set_autostart(on: bool) -> str:
         if menu_entry:
             text = Path(menu_entry).read_text()
         else:  # started from the project folder: start this same copy
-            command = (f'"{sys.argv[0]}"' if "__compiled__" in globals()
-                       else f'"{sys.executable}" "{Path(__file__).resolve()}"')
-            text = (f"[Desktop Entry]\nType=Application\nName={APP_NAME}\nExec={command}\nIcon={APP_ID}\n"
+            text = (f"[Desktop Entry]\nType=Application\nName={APP_NAME}\nExec={start_command()}\nIcon={APP_ID}\n"
                     "Terminal=false\n")
         AUTOSTART_PATH.parent.mkdir(parents=True, exist_ok=True)
         AUTOSTART_PATH.write_text(text)
@@ -1809,6 +1852,19 @@ class App(QObject):
             self._use_host(host)
 
 
+def qt_arguments() -> list[str]:
+    """What Qt gets: the program name and -nograb, so an open drop-down or menu never takes the keyboard and mouse of
+    the whole desktop (L-10). The app's own options are read from sys.argv."""
+    return sys.argv[:1] + ["-nograb"]
+
+
+def lock_folder() -> str:
+    """Qt's runtime folder on Linux; on Windows the temp folder (there Qt names the home folder)."""
+    if WINDOWS:
+        return tempfile.gettempdir()
+    return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation) or tempfile.gettempdir()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--host", default="", help="receiver address (default: find it automatically)")
@@ -1817,14 +1873,13 @@ def main() -> int:
     args = parser.parse_args()
 
     QApplication.setDesktopFileName(APP_ID)
-    application = QApplication(sys.argv[:1])
+    application = QApplication(qt_arguments())
     application.setApplicationName(APP_ID)
     application.setApplicationDisplayName(TITLE)  # the same as the window title, or Qt adds it after the title
     application.setQuitOnLastWindowClosed(False)
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
-    runtime = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation)
-    lock = QLockFile(os.path.join(runtime, f"{APP_ID}.lock"))
+    lock = QLockFile(os.path.join(lock_folder(), f"{APP_ID}.lock"))
     lock.setStaleLockTime(0)
     if not lock.tryLock(0):
         print(f"{APP_NAME} is already running.", file=sys.stderr)

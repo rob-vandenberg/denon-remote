@@ -86,3 +86,15 @@ same page and zone, with the flyout open again. The size is saved as "size" in c
 After a size change only the bottom bar showed, also after hiding to the tray and showing again: parts made inside a
 window that is already shown stay hidden in Qt until they are shown themselves. They are now shown right after they
 are built; a test checks that no part of the window is hidden after a size change.
+
+## 2026-11-29, 0.0.30: Windows 10 and 11
+
+Denon Remote runs on Windows. D-Bus and KWin are used on Linux only; on Windows the window stores and restores its own
+position (as on X11), the settings are in `%APPDATA%\denon-remote`, "Start at login" is the value "Denon Remote" in
+the user's Run key (the uninstaller removes it), and the lock file is in the temp folder (Qt names the home folder as
+its runtime folder on Windows). Qt gets `-nograb` on every platform (L-10). `packaging/build_windows.ps1` makes the
+program folder with Nuitka 4.2.2 and PySide6 6.12.0, its `.ico` from `art/denon-remote.svg`
+(`packaging/make_windows_icon.py`), and the setup with Inno Setup 6 (`packaging/denon-remote.iss`). The Windows twin
+is `C:\Python\denon-remote` on DEVELOPMENT; the tests pass there and on Linux. The buttons of the "Receiver address…" dialog
+have room again (they took the tile style of the window), and the claim that the receiver accepts only one
+connection is gone (both copies were connected at once).
