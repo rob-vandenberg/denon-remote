@@ -16,7 +16,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PySide6.QtCore import (QByteArray, QEvent, QLockFile, QObject, QPoint, QSize, QStandardPaths, Qt,
+from PySide6.QtCore import (QByteArray, QEvent, QLockFile, QObject, QPoint, QRectF, QSize, QStandardPaths, Qt,
                           QTimer, QUrl, ClassInfo, Signal, Slot)
 from PySide6.QtDBus import QDBusConnection, QDBusInterface
 from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QIcon, QPainter, QPixmap
@@ -28,9 +28,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QI
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.27"
+__version__ = "denon_remote.py 0.0.28"
 
 # --- Version history ----------------------------------------------------
+# v0.0.28: Interface size from 50% to 200%: an icon in the bottom bar opens a slider; the whole window takes the
+#          size when the mouse button is released (or at a click on the track, a wheel notch, Left or Right)
 # v0.0.27: The app id, menu entry, icon, window class and settings folder are named denon-remote; the settings,
 #          autostart entry and KWin rule of the old name denonremote are taken over
 # v0.0.26: The sound mode list sits as in the owner's mockup (dot at x 241, top level with Quick Select 1); the line
@@ -765,6 +767,32 @@ WINDOW_W, WINDOW_H = 680, 688
 NAV_H, BAR_H = 44, 48
 BODY_H = WINDOW_H - NAV_H - BAR_H
 
+# Interface size: every design pixel of the remote window goes through px(). 100% is the size of the design.
+SIZE_MIN, SIZE_MAX, SIZE_STEP, SIZE_STANDARD = 50, 200, 5, 100
+_scale = 1.0
+
+
+def valid_size(value) -> int:
+    """A saved size as a percent the slider can show: a missing or out-of-range value is 100."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not SIZE_MIN <= value <= SIZE_MAX:
+        return SIZE_STANDARD
+    return round(value / SIZE_STEP) * SIZE_STEP
+
+
+def set_size(percent: int):
+    global _scale
+    _scale = percent / 100
+
+
+def px(value: float) -> int:
+    """A design pixel at the interface size; a positive size never drops to 0."""
+    scaled = int(value * _scale + 0.5) if value >= 0 else -int(-value * _scale + 0.5)
+    return max(scaled, 1) if value > 0 else scaled
+
+
+def qsize(value: float) -> QSize:
+    return QSize(px(value), px(value))
+
 # Favourite tiles: input code, label until the receiver sends its own names, icon.
 FAVORITES = [("BD", "Blu-ray", "disc"), ("SAT/CBL", "CBL/SAT", "cable"), ("GAME1", "Game", "game"),
              ("MPLAY", "Media Player", "stream"), ("TV", "TV Audio", "tv"), ("NET", "HEOS Music", "globe"),
@@ -798,6 +826,7 @@ ICONS = {
     "repeat": '<path d="M3 12V7h16M16 4l3 3-3 3M21 12v5H5M8 14l-3 3 3 3"/>',
     "back": '<path d="M21.5 12h-19M9.5 5l-7 7 7 7"/>',
     "receiver": '<path d="M3 4h18v9H3zM6 8.5h8M12 13v4M4 20h16M12 17v3"/>',
+    "size": '<path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8.5 8.5h7v7h-7z"/>',
     "tower": '<path d="M6 2h12v20H6z"/><circle cx="12" cy="7" r="2"/><circle cx="12" cy="15" r="3.5"/>',
     "cast": '<path d="M4 11V5h16v12h-6M3 13a7 7 0 0 1 7 7M3 17a3 3 0 0 1 3 3"/>',
     "gear": '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
@@ -830,23 +859,25 @@ COLORS = {
 }
 C = COLORS
 
-STYLE = f"""
+def style_sheet() -> str:
+    """The style of the remote window at the interface size."""
+    return f"""
 #remote {{ background: {C["window"]}; }}
 #remote QLabel {{ color: {C["text"]}; background: transparent; }}
 #nav {{ background: {C["bar"]}; }}
-#nav QLabel {{ color: {C["text"]}; font-size: 18px; }}
+#nav QLabel {{ color: {C["text"]}; font-size: {px(18)}px; }}
 #bar {{ background: {C["bar"]}; }}
 #separator {{ background: {C["text_dim"]}; }}
 QToolButton {{ border: none; background: transparent; }}
 #nav QToolButton:hover, #bar QToolButton:hover, #plain:hover {{ background: {C["bar_hover"]}; }}
 #nav QToolButton:disabled {{ background: transparent; }}
-QPushButton {{ background: {C["tile"]}; color: {C["text"]}; border: none; font-size: 16px; }}
+QPushButton {{ background: {C["tile"]}; color: {C["text"]}; border: none; font-size: {px(16)}px; }}
 QPushButton:hover {{ background: {C["tile_hover"]}; }}
 QPushButton:pressed {{ background: {C["tile_pressed"]}; }}
 QPushButton:checked {{ background: {C["accent"]}; color: #ffffff; }}
 QPushButton:disabled {{ background: {C["tile_disabled"]}; color: {C["text_disabled"]}; }}
-#tile {{ font-size: 13px; text-align: left; padding-left: 10px; }}
-#modelist {{ background: transparent; color: {C["text_dim"]}; border: none; outline: none; font-size: 14px; }}
+#tile {{ font-size: {px(13)}px; text-align: left; padding-left: {px(10)}px; }}
+#modelist {{ background: transparent; color: {C["text_dim"]}; border: none; outline: none; font-size: {px(14)}px; }}
 #modelist::item:hover {{ color: {C["text"]}; }}  /* no other ::item rule: it would hide the active line's colour */
 #modelist:disabled {{ color: {C["text_disabled"]}; }}
 #pad {{ background: {C["tile"]}; border: 1px solid {C["border"]}; }}
@@ -854,9 +885,9 @@ QPushButton:disabled {{ background: {C["tile_disabled"]}; color: {C["text_disabl
 #pad:pressed {{ background: {C["tile_pressed"]}; }}
 #flyout {{ background: {C["flyout"]}; border: 1px solid {C["border"]}; }}
 #flyout QLabel {{ color: {C["text"]}; background: transparent; }}
-QSlider::groove:horizontal {{ height: 4px; background: {C["border"]}; }}
+QSlider::groove:horizontal {{ height: {px(4)}px; background: {C["border"]}; }}
 QSlider::sub-page:horizontal {{ background: {C["accent_light"]}; }}
-QSlider::handle:horizontal {{ background: {C["text"]}; width: 10px; margin: -10px 0; }}
+QSlider::handle:horizontal {{ background: {C["text"]}; width: {px(10)}px; margin: {-px(10)}px 0; }}
 QSlider::handle:horizontal:disabled, QSlider::sub-page:horizontal:disabled {{ background: {C["border"]}; }}
 """
 
@@ -902,19 +933,22 @@ def svg_pixmap(name: str, color: str, size: int) -> QPixmap:
 
 def mode_dot(on: bool) -> QIcon:
     """The small white dot before the active sound mode; an empty one of the same size keeps the other names in line."""
-    pixmap = QPixmap(10, 10)
+    scale = 3  # drawn larger, so it stays round at every interface size
+    pixmap = QPixmap(px(10) * scale, px(10) * scale)
     pixmap.fill(Qt.GlobalColor.transparent)
     if on:
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor("#ffffff"))
-        painter.drawEllipse(2, 2, 6, 6)
+        side = pixmap.width()
+        painter.drawEllipse(QRectF(side * 0.2, side * 0.2, side * 0.6, side * 0.6))
         painter.end()
     return QIcon(pixmap)
 
 
-def svg_icon(name: str, color: str = COLORS["icon"], size: int = 24, checked: str = "") -> QIcon:
+def svg_icon(name: str, color: str = COLORS["icon"], size: int = 0, checked: str = "") -> QIcon:
+    size = size or px(24)
     icon = QIcon(svg_pixmap(name, color, size))
     if checked:
         icon.addPixmap(svg_pixmap(name, checked, size), QIcon.Mode.Normal, QIcon.State.On)
@@ -969,17 +1003,39 @@ class VolumeFlyout(QWidget):
         super().__init__(parent, Qt.WindowType.ToolTip)
         self.setObjectName("flyout")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.setFixedSize(320, 64)
+        self.setFixedSize(px(320), px(64))
         self.mute_button = QToolButton(self, objectName="plain", checkable=True)
-        self.mute_button.setGeometry(10, 10, 44, 44)
-        self.mute_button.setIconSize(QSize(26, 26))
+        self.mute_button.setGeometry(px(10), px(10), px(44), px(44))
+        self.mute_button.setIconSize(qsize(26))
         self.mute_button.setToolTip("Mute")
         self.slider = VolumeSlider(self)
-        self.slider.setGeometry(62, 10, 190, 44)
+        self.slider.setGeometry(px(62), px(10), px(190), px(44))
         self.label = QLabel("--", self)
-        self.label.setGeometry(258, 10, 50, 44)
-        self.label.setStyleSheet("font-size: 20px;")
+        self.label.setGeometry(px(258), px(10), px(50), px(44))
+        self.label.setStyleSheet(f"font-size: {px(20)}px;")
         self.label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+
+class SizeFlyout(QWidget):
+    """Stands above the size icon of the bottom bar: the interface size, 50% to 200% in steps of 5%.
+
+    A plain floating window like VolumeFlyout, for the same reason."""
+
+    def __init__(self, parent):
+        super().__init__(parent, Qt.WindowType.ToolTip)
+        self.setObjectName("flyout")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setFixedSize(px(260), px(64))
+        self.slider = VolumeSlider(self)  # one step per wheel notch, jumps to a click on the track
+        self.slider.setRange(SIZE_MIN // SIZE_STEP, SIZE_MAX // SIZE_STEP)  # one slider step is 5%
+        self.slider.setGeometry(px(14), px(10), px(166), px(44))
+        self.label = QLabel(self)
+        self.label.setGeometry(px(186), px(10), px(60), px(44))
+        self.label.setStyleSheet(f"font-size: {px(20)}px;")
+        self.label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+    def percent(self) -> int:
+        return self.slider.value() * SIZE_STEP
 
 
 def fill_mode_menu(menu: QMenu, state: State, with_groups: bool = False):
@@ -999,6 +1055,7 @@ def fill_mode_menu(menu: QMenu, state: State, with_groups: bool = False):
 
 class RemoteWindow(QWidget):
     address_requested = Signal()
+    size_changed = Signal(int)  # a new interface size in percent, to be saved
 
     def __init__(self, state: State):
         super().__init__()
@@ -1011,17 +1068,28 @@ class RemoteWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setWindowTitle(TITLE)
         self.setWindowIcon(app_icon())
-        self.setFixedSize(WINDOW_W, WINDOW_H)
-        self.setStyleSheet(STYLE)
 
         self.volume_timer = QTimer(self, singleShot=True, interval=VOLUME_SEND_MS)
         self.volume_timer.timeout.connect(self._flush_volume)
         self.volume_hold = QTimer(self, singleShot=True, interval=VOLUME_HOLD_MS)
         self.volume_hold.timeout.connect(self.refresh)  # catch up with anything held back
+        # A new size is applied after the event that chose it, never inside the slider's own event.
+        self.size_timer = QTimer(self, singleShot=True, interval=0)
+        self.size_timer.timeout.connect(self._apply_size)
+        QGuiApplication.instance().focusWindowChanged.connect(self._on_focus_window)
 
+        self._build()
+        state.changed.connect(self.refresh)
+        state.info_changed.connect(self.rebuild)
+        self.rebuild()
+
+    def _build(self):
+        """Every widget of the window, at the interface size."""
+        self.setFixedSize(px(WINDOW_W), px(WINDOW_H))
+        self.setStyleSheet(style_sheet())
         self._build_nav()
         self.pages = QStackedWidget(self)
-        self.pages.setGeometry(0, NAV_H, WINDOW_W, BODY_H)
+        self.pages.setGeometry(0, px(NAV_H), px(WINDOW_W), px(BODY_H))
         self.main_page = QWidget()
         self.inputs_page = QWidget()
         for page in (self.main_page, self.inputs_page):
@@ -1029,32 +1097,29 @@ class RemoteWindow(QWidget):
         self._build_main_page()
         self._build_inputs_page()
         self._build_flyout()
+        self._build_size_flyout()
         self._build_bottom_bar()
 
-        state.changed.connect(self.refresh)
-        state.info_changed.connect(self.rebuild)
-        self.rebuild()
-
     # Widget helpers. Coordinates below are window pixels measured from the design.
-    def _label(self, parent, text, x, y, w, h, px, weight=400, align=None) -> QLabel:
+    def _label(self, parent, text, x, y, w, h, size, weight=400, align=None) -> QLabel:
         label = QLabel(text, parent)
-        label.setGeometry(x, y - NAV_H, w, h)
-        label.setStyleSheet(f"font-size: {px}px; font-weight: {weight};")
+        label.setGeometry(px(x), px(y - NAV_H), px(w), px(h))
+        label.setStyleSheet(f"font-size: {px(size)}px; font-weight: {weight};")
         if align:
             label.setAlignment(align)
         return label
 
     def _button(self, parent, text, x, y, w, h, on_click) -> QPushButton:
         button = QPushButton(text, parent)
-        button.setGeometry(x, y - NAV_H, w, h)
+        button.setGeometry(px(x), px(y - NAV_H), px(w), px(h))
         button.clicked.connect(lambda: on_click())
         return button
 
     def _icon_button(self, parent, icon, cx, cy, size, on_click, tip="", color=COLORS["icon"]) -> QToolButton:
         button = QToolButton(parent)
-        button.setGeometry(cx - size // 2, cy - size // 2, size, size)
+        button.setGeometry(px(cx - size // 2), px(cy - size // 2), px(size), px(size))
         button.setIcon(svg_icon(icon, color))
-        button.setIconSize(QSize(24, 24))
+        button.setIconSize(qsize(24))
         button.setToolTip(tip)
         button.clicked.connect(lambda: on_click())
         return button
@@ -1062,7 +1127,7 @@ class RemoteWindow(QWidget):
     def _build_nav(self):
         nav = QWidget(self, objectName="nav")
         nav.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        nav.setGeometry(0, 0, WINDOW_W, NAV_H)
+        nav.setGeometry(0, 0, px(WINDOW_W), px(NAV_H))
         self.page_buttons = []
         for index, (icon, cx, tip) in enumerate((("home", 37, "Home"), ("grid", 104, "Zones and sources"))):
             self.page_buttons.append(
@@ -1070,13 +1135,13 @@ class RemoteWindow(QWidget):
         self.speaker_button = self._icon_button(nav, "speaker", 173, 22, 44, self.open_volume, "Volume", "#ffffff")
         line = QWidget(nav, objectName="separator")
         line.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        line.setGeometry(223, 11, 1, 22)
+        line.setGeometry(px(223), px(11), px(1), px(22))
         self.nav_shortcuts: dict[str, QToolButton] = {}
         for icon, cx, code in (("disc", 273, "BD"), ("cable", 340, "SAT/CBL"), ("game", 409, "GAME1")):
             self.nav_shortcuts[code] = self._icon_button(
                 nav, icon, cx, 22, 44, lambda c=code: self.state.set_source(self.zone_id, c), "", "#ffffff")
         self.source_label = QLabel(nav)
-        self.source_label.setGeometry(440, 0, 180, NAV_H)
+        self.source_label.setGeometry(px(440), 0, px(180), px(NAV_H))
         self.source_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.nav_more = self._icon_button(nav, "more", 656, 22, 44, lambda: self._popup_more(self.nav_more),
                                           "More", "#ffffff")
@@ -1084,9 +1149,9 @@ class RemoteWindow(QWidget):
     def _build_main_page(self):
         page = self.main_page
         self.power_button = QToolButton(page, objectName="plain", checkable=True)
-        self.power_button.setGeometry(26, 72 - NAV_H, 46, 46)
+        self.power_button.setGeometry(px(26), px(72 - NAV_H), px(46), px(46))
         self.power_button.setIcon(svg_icon("power", C["icon"], checked=C["accent_light"]))
-        self.power_button.setIconSize(QSize(42, 42))
+        self.power_button.setIconSize(qsize(42))
         self.power_button.setToolTip("Power")
         self.power_button.clicked.connect(lambda on: self.state.set_power(self.zone_id, on))
         self.title = self._label(page, "", 88, 62, 420, 34, 24)
@@ -1102,24 +1167,24 @@ class RemoteWindow(QWidget):
                                   lambda c=code: self.state.set_source(self.zone_id, c))
             button.setObjectName("tile")
             button.setIcon(svg_icon(icon))
-            button.setIconSize(QSize(22, 22))
+            button.setIconSize(qsize(22))
             self.tiles[code] = button
 
         self.main_only = QWidget(page)
-        self.main_only.setGeometry(0, 300 - NAV_H, WINDOW_W, WINDOW_H - BAR_H - 300)
+        self.main_only.setGeometry(0, px(300 - NAV_H), px(WINDOW_W), px(WINDOW_H - BAR_H - 300))
         area = self.main_only
 
         def at(widget, x, y, w, h):
-            widget.setGeometry(x, y - 300, w, h)
+            widget.setGeometry(px(x), px(y - 300), px(w), px(h))
             return widget
 
-        at(QLabel("Sound Mode", area), 86, 315, 200, 22).setStyleSheet("font-size: 14px;")
+        at(QLabel("Sound Mode", area), 86, 315, 200, 22).setStyleSheet(f"font-size: {px(14)}px;")
         for index, (label, code) in enumerate(MAIN_MODES):
             button = at(QPushButton(label, area), 90 + index * 128, 344, 120, 32)
             button.clicked.connect(lambda _c, c=code: self.state.set_mode(c))
         # Every mode the receiver offers for this input, one per line; a click selects it, the active one is lit.
         self.mode_list = at(QListWidget(area, objectName="modelist"), 235, 459, 285, 152)
-        self.mode_list.setIconSize(QSize(10, 10))
+        self.mode_list.setIconSize(qsize(10))
         self.mode_list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.mode_list.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.mode_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -1130,7 +1195,7 @@ class RemoteWindow(QWidget):
                                         ("right", "MNCRT", 2, 1), ("down", "MNCDN", 1, 2)):
             button = at(QToolButton(area, objectName="pad"), 35 + column * 44, 476 + row * 44, 45, 45)
             button.setIcon(svg_icon(icon, C["text"]))
-            button.setIconSize(QSize(22, 22))
+            button.setIconSize(qsize(22))
             button.setToolTip("Enter" if code == "MNENT" else "")
             button.clicked.connect(lambda _c, c=code: self._send(c))
 
@@ -1144,7 +1209,7 @@ class RemoteWindow(QWidget):
         for number in range(1, 5):
             button = at(QPushButton(f"Quick Select {number}", area), 532, 466 + (number - 1) * 40, 120, 32)
             button.setCheckable(True)
-            button.setStyleSheet("font-size: 14px;")
+            button.setStyleSheet(f"font-size: {px(14)}px;")
             button.clicked.connect(lambda _c, n=number: self.state.quick_select(n))
             self.quick_buttons.append(button)
 
@@ -1164,7 +1229,7 @@ class RemoteWindow(QWidget):
                               top + (index // 4) * 52, 140, 44, on_click)
         button.setObjectName("tile")
         button.setIcon(svg_icon(icon, checked="#ffffff"))
-        button.setIconSize(QSize(22, 22))
+        button.setIconSize(qsize(22))
         button.show()
         return button
 
@@ -1175,13 +1240,64 @@ class RemoteWindow(QWidget):
         self.volume_label = self.flyout.label
         self.mute_button.clicked.connect(lambda: self.state.toggle_mute(self.zone_id))
         self.slider.valueChanged.connect(self._on_slider)
-        QGuiApplication.instance().focusWindowChanged.connect(self._on_focus_window)
+
+    def _build_size_flyout(self):
+        self.size_flyout = SizeFlyout(self)
+        slider = self.size_flyout.slider
+        slider.setValue(round(_scale * 100) // SIZE_STEP)
+        self._show_size(slider.value())
+        slider.valueChanged.connect(self._on_size_slider)
+        slider.sliderReleased.connect(self.size_timer.start)
+
+    def _show_size(self, value: int):
+        self.size_flyout.label.setText(f"{value * SIZE_STEP}%")
+
+    def _on_size_slider(self, value: int):
+        self._show_size(value)
+        if not self.size_flyout.slider.isSliderDown():  # a drag takes effect on release
+            self.size_timer.start()
+
+    def open_size(self):
+        """The size icon opens its flyout above it, or closes it when it is already open."""
+        if self.size_flyout.isVisible():
+            self.close_size()
+            return
+        self.close_volume()
+        button = self.size_button
+        self.size_flyout.move(button.mapToGlobal(button.rect().topLeft()) - QPoint(0, self.size_flyout.height()))
+        self.size_flyout.show()
+        QApplication.instance().installEventFilter(self)
+
+    def close_size(self):
+        self.size_flyout.hide()
+        if not self.flyout.isVisible():
+            QApplication.instance().removeEventFilter(self)
+
+    def _apply_size(self):
+        """Build the window again at the size the slider shows; it keeps its place, page and zone."""
+        percent = self.size_flyout.percent()
+        if percent == round(_scale * 100):
+            return
+        set_size(percent)
+        page = self.pages.currentIndex()
+        reopen = self.size_flyout.isVisible()
+        self.close_volume()
+        self.close_size()
+        self.input_group.deleteLater()
+        self._delete(self.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly))
+        self._build()
+        self.rebuild()
+        self.show_page(page)
+        if reopen:
+            self.open_size()
+        self.size_changed.emit(percent)
 
     def open_volume(self):
         """The speaker icon opens the flyout, or closes it when it is already open."""
         if self.flyout.isVisible():
             self.close_volume()
             return
+        self.close_size()
         self.refresh()
         button = self.speaker_button
         self.flyout.move(button.mapToGlobal(button.rect().bottomLeft()))
@@ -1189,12 +1305,28 @@ class RemoteWindow(QWidget):
         QApplication.instance().installEventFilter(self)
 
     def close_volume(self):
-        QApplication.instance().removeEventFilter(self)
         self.flyout.hide()
+        if not self.size_flyout.isVisible():
+            QApplication.instance().removeEventFilter(self)
 
     def eventFilter(self, watched, event):
-        """While the flyout is open: close it on clicks elsewhere; Esc and arrows act on it."""
-        if self.flyout.isVisible():
+        """While a flyout is open: close it on clicks elsewhere; Esc and arrows act on it."""
+        if self.size_flyout.isVisible():
+            kind = event.type()
+            if kind == QEvent.Type.MouseButtonPress and isinstance(watched, QWidget):
+                if watched.window() is not self.size_flyout and watched is not self.size_button:
+                    self.close_size()
+            elif kind == QEvent.Type.KeyPress and isinstance(watched, QWidget):
+                key = event.key()
+                if key == Qt.Key.Key_Escape:
+                    self.close_size()
+                    return True
+                steps = {Qt.Key.Key_Right: 1, Qt.Key.Key_Left: -1}
+                if key in steps:
+                    slider = self.size_flyout.slider
+                    slider.setValue(slider.value() + steps[key])
+                    return True
+        elif self.flyout.isVisible():
             kind = event.type()
             if kind == QEvent.Type.MouseButtonPress and isinstance(watched, QWidget):
                 if watched.window() is not self.flyout and watched is not self.speaker_button:
@@ -1214,11 +1346,14 @@ class RemoteWindow(QWidget):
         # Focus left the app (another app was clicked): close like a popup would.
         if window is None and self.flyout.isVisible():
             self.close_volume()
+        if window is None and self.size_flyout.isVisible():
+            self.close_size()
 
     def _build_bottom_bar(self):
         bar = self.bar = QWidget(self, objectName="bar")
         bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        bar.setGeometry(0, WINDOW_H - BAR_H, WINDOW_W, BAR_H)
+        bar.setGeometry(0, px(WINDOW_H - BAR_H), px(WINDOW_W), px(BAR_H))
+        self.size_button = self._icon_button(bar, "size", 332, 24, 44, self.open_size, "Interface size")
         self._icon_button(bar, "receiver", 394, 24, 44, self.state.receiver.reconnect, "Reconnect to the receiver")
         self.zone_menu_button = self._icon_button(bar, "tower", 462, 24, 44, self._popup_zones, "Zone")
         self._icon_button(bar, "cast", 530, 24, 44, lambda: self.state.set_source(self.zone_id, "NET"), "HEOS Music")
@@ -1389,7 +1524,7 @@ class RemoteWindow(QWidget):
             self.mode_list.clear()
             self.mode_list.addItems(names)
             for i in range(self.mode_list.count()):
-                self.mode_list.item(i).setSizeHint(QSize(0, 22))
+                self.mode_list.item(i).setSizeHint(QSize(0, px(22)))
                 self.mode_list.item(i).setIcon(mode_dot(False))  # room for the dot on every line keeps the names in line
         for i in range(self.mode_list.count()):
             item = self.mode_list.item(i)
@@ -1597,7 +1732,9 @@ class App(QObject):
         self.receiver = Receiver(host or self.config.get("host", ""), port, self)
         self.state = State(self.receiver, self)
         self.state.device_info.connect(self._remember_device)
+        set_size(valid_size(self.config.get("size")))
         self.window = RemoteWindow(self.state)
+        self.window.size_changed.connect(self.store_size)
         self.window.saver = PositionSaver(self.config.get("window"), self.store_position, self)
         self.tray = Tray(self.state, self.window, self.ask_address, self)
         self.window.more_menu = self.tray.menu
@@ -1652,6 +1789,10 @@ class App(QObject):
 
     def store_position(self, position: list[int]):
         self.config["window"] = position
+        save_config(self.config)
+
+    def store_size(self, percent: int):
+        self.config["size"] = percent
         save_config(self.config)
 
     def ask_address(self):

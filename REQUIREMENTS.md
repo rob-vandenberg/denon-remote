@@ -43,6 +43,9 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
 5. Zones: Zone 2 (and further zones the receiver reports) with their own power, input and volume; switching zone off
    leaves the main zone on.
 6. Esc closes the volume flyout; clicks elsewhere close it.
+7. Interface size: the icon left in the bottom bar opens a slider from 50% to 200% in steps of 5%. The whole window
+   takes the size when the mouse button is released, at a click on the track, a wheel notch, or Left and Right. The
+   size is remembered between starts.
 
 ## 5. Behaviour
 

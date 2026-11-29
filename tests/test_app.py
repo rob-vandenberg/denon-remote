@@ -20,9 +20,10 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 0.0.27"
+__version__ = "test_app.py 0.0.28"
 
 # --- Version history ----------------------------------------------------
+# v0.0.28: Tests the interface size: the slider, applying on release, Left and Right, remembered
 # v0.0.27: The names are denon-remote; tests taking over the settings, autostart entry and KWin rule of denonremote
 # v0.0.26: The mode name checks read the app's mode name (the line above the list is gone)
 # v0.0.25: The active mode is white with a dot
@@ -338,6 +339,34 @@ o.OLD_CONFIG_PATHS[0].parent.mkdir(parents=True, exist_ok=True)
 o.OLD_CONFIG_PATHS[0].write_text('{"host": "old-name-host"}')
 check("settings of denonremote read", o.load_config().get("host") == "old-name-host")
 o.CONFIG_PATH.write_bytes(saved_config)
+
+# --- Interface size ---------------------------------------------------------------
+win = a.window
+check("design size at 100%", (win.width(), win.height()) == (680, 688))
+win.open_size()
+size_slider = win.size_flyout.slider
+check("size slider 50% to 200% in 5% steps", win.size_flyout.isVisible() and (size_slider.minimum() * 5,
+      size_slider.maximum() * 5) == (50, 200) and win.size_flyout.label.text() == "100%")
+size_slider.setSliderDown(True)
+size_slider.setValue(30)
+until(lambda: False, 100)
+check("dragging only shows the percentage", win.size_flyout.label.text() == "150%" and win.width() == 680)
+size_slider.setSliderDown(False)  # the mouse button is released
+check("release applies the size", until(lambda: (win.width(), win.height()) == (1020, 1032))
+      and o.load_config().get("size") == 150 and win.size_flyout.isVisible())
+QTest.keyClick(win, Qt.Key.Key_Right)
+check("Right adds 5%", until(lambda: win.width() == o.px(680) == 1054) and o.load_config().get("size") == 155)
+QTest.keyClick(win, Qt.Key.Key_Left)
+check("Left takes 5% off", until(lambda: win.width() == 1020) and o.load_config().get("size") == 150)
+QTest.keyClick(win, Qt.Key.Key_Escape)
+check("Esc closes the size flyout", not win.size_flyout.isVisible())
+check("size read at start", o.valid_size(o.load_config().get("size")) == 150)
+check("bad saved size gives 100%", [o.valid_size(v) for v in (None, "150", 300, 20, True)] == [100] * 5
+      and o.valid_size(72) == 70)
+win.open_size()
+win.size_flyout.slider.setValue(20)  # a wheel notch or a click on the track applies at once
+check("back to 100%", until(lambda: (win.width(), win.height()) == (680, 688)) and o.load_config().get("size") == 100)
+win.close_size()
 
 print("FAILED" if fails else "ALL PASSED", fails)
 os._exit(1 if fails else 0)

@@ -72,3 +72,11 @@ window class, the autostart entry, the KWin rule, the lock file and the settings
 (D-Bus: `org.denon_remote`). The settings, the autostart entry and the KWin rule (with its position) of the old name
 are taken over; the packages and `install.sh` install the new names and drop the old ones. Only the two icons the app
 uses go into the program folder.
+
+## 2026-11-29, 0.0.28: interface size
+
+A new icon left in the bottom bar (x 332) opens a flyout like the volume flyout: a slider from 50% to 200% in steps of
+5%, with the percentage. Every design pixel of the window (positions, sizes, text, icons, line height, both flyouts)
+goes through one factor, so the measured design keeps its proportions. While dragging only the percentage changes;
+on release (or a click on the track, a wheel notch, Left or Right) the window is built again at the new size, on the
+same page and zone, with the flyout open again. The size is saved as "size" in config.json.
