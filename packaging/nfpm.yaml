@@ -1,0 +1,97 @@
+# --- Version ------------------------------------------------------------
+# nfpm.yaml 0.0.21
+# --- Version history ----------------------------------------------------
+# v0.0.21: Initial: the .deb and .rpm of Denon Remote, made by packaging/package_linux.sh
+#
+# The program folder (build/linux/denon-remote.dist, made by packaging/build_linux.sh) carries its own Python and Qt;
+# the packages only ask for the system libraries a desktop may not have yet, the Kerberos library that Qt's network
+# part needs included (without it the program does not start). The menu entry and the icon keep the name
+# denonremote, which is the app's own id: Wayland matches the window to its menu entry by it. Run from the project root.
+name: denon-remote
+arch: amd64
+platform: linux
+version: ${VERSION}
+release: 1
+section: sound
+priority: optional
+maintainer: Rob Vandenberg <RobVandenberg64@gmail.com>
+description: |
+  A system tray remote control for Denon AV receivers.
+  Power, volume, mute, inputs, sound modes, quick select and zones, all read from the receiver itself over the network.
+vendor: Denon Remote
+homepage: https://github.com/rob-vandenberg/denon-remote
+license: AGPL-3.0-only
+
+contents:
+  - src: build/linux/denon-remote.dist
+    dst: /opt/denon-remote
+    type: tree
+  - src: /opt/denon-remote/denon-remote
+    dst: /usr/bin/denon-remote
+    type: symlink
+  - src: packaging/denonremote.desktop
+    dst: /usr/share/applications/denonremote.desktop
+  - src: packaging/denonremote.metainfo.xml
+    dst: /usr/share/metainfo/io.github.rob_vandenberg.denon_remote.metainfo.xml
+  - src: art/denon-remote.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/denonremote.svg
+  - src: LICENSE
+    dst: /usr/share/doc/denon-remote/LICENSE
+
+overrides:
+  deb:
+    depends:
+      - libgssapi-krb5-2
+      - libxcb-cursor0
+      - libxcb-randr0
+      - libxcb-sync1
+      - libxcb-xfixes0
+      - libxcb-glx0
+      - libxcb-icccm4
+      - libxcb-image0
+      - libxcb-keysyms1
+      - libxcb-render-util0
+      - libxcb-shape0
+      - libxcb-xinerama0
+      - libx11-xcb1
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libegl1
+      - libgl1
+      - libfontconfig1
+      - libdbus-1-3
+      - libxrandr2
+      - libxi6
+      - libxtst6
+      - libxfixes3
+      - libwayland-cursor0
+      - libwayland-egl1
+      - libglib2.0-0 | libglib2.0-0t64
+  rpm:
+    depends:
+      - libgssapi_krb5.so.2()(64bit)
+      - libxcb-cursor.so.0()(64bit)
+      - libxcb-randr.so.0()(64bit)
+      - libxcb-sync.so.1()(64bit)
+      - libxcb-xfixes.so.0()(64bit)
+      - libxcb-glx.so.0()(64bit)
+      - libxcb-icccm.so.4()(64bit)
+      - libxcb-image.so.0()(64bit)
+      - libxcb-keysyms.so.1()(64bit)
+      - libxcb-render-util.so.0()(64bit)
+      - libxcb-shape.so.0()(64bit)
+      - libxcb-xinerama.so.0()(64bit)
+      - libX11-xcb.so.1()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+      - libEGL.so.1()(64bit)
+      - libGL.so.1()(64bit)
+      - libfontconfig.so.1()(64bit)
+      - libdbus-1.so.3()(64bit)
+      - libXrandr.so.2()(64bit)
+      - libXi.so.6()(64bit)
+      - libXtst.so.6()(64bit)
+      - libXfixes.so.3()(64bit)
+      - libwayland-cursor.so.0()(64bit)
+      - libwayland-egl.so.1()(64bit)
+      - libglib-2.0.so.0()(64bit)

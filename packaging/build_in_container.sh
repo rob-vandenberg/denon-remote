@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# --- Version ------------------------------------------------------------
+# build_in_container.sh 0.0.21
+# --- Version history ----------------------------------------------------
+# v0.0.21: Initial: compiles denon_remote.py with Nuitka into one program folder, with its own Python and PySide6
+#
+# Runs inside the builder image started by build_linux.sh: /src is the project (read only), /out receives the program
+# folder, /cache keeps what was fetched once between builds (the wheels and Nuitka's own cache).
+set -euo pipefail
+export PIP_CACHE_DIR=/cache/pip NUITKA_CACHE_DIR=/cache/nuitka
+
+# Only what the build needs is copied, never the whole project folder (it holds private files).
+mkdir -p /work
+tar -C /src -cf - denon_remote.py art LICENSE | tar -C /work -xf -
+python3.14 -m venv /work/venv
+# Nuitka 4.3 corrupts compiled inner functions with PySide6 and Python 3.14 (startup crash, Nuitka issue 4081); 4.2.2 is
+# the last good version. The Python packages come from the wheel folder in /cache/wheels; only a missing one is fetched.
+WANTED=(nuitka==4.2.2 ordered-set zstandard PySide6==6.12.0)
+mkdir -p /cache/wheels
+if ! /work/venv/bin/pip install -q --no-index --find-links /cache/wheels "${WANTED[@]}" 2>/dev/null; then
+    /work/venv/bin/pip download -q --dest /cache/wheels "${WANTED[@]}"
+    /work/venv/bin/pip install -q --no-index --find-links /cache/wheels "${WANTED[@]}"
+fi
+
+cd /work
+/work/venv/bin/python -m nuitka \
+    --mode=standalone \
+    --assume-yes-for-downloads \
+    --enable-plugin=pyside6 \
+    --include-qt-plugins=sensible \
+    --include-data-dir=art=art \
+    --output-dir=/out \
+    --output-filename=denon-remote \
+    denon_remote.py
+# Nuitka names the folder after the script; the packages expect denon-remote.dist.
+mv /out/denon_remote.dist /out/denon-remote.dist
+[[ -f /out/denon-remote.dist/art/denon-remote.svg && -f /out/denon-remote.dist/art/denon-remote-tray.svg ]] \
+    || { echo "The icons are missing from the program folder." >&2; exit 1; }

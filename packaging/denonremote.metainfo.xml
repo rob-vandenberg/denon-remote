@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- denonremote.metainfo.xml 0.0.21
+     v0.0.21: Initial: the app information software centres (Discover, GNOME Software) need to list Denon Remote as an
+     installed program, with Uninstall. Installed in /usr/share/metainfo by packaging/nfpm.yaml. -->
+<component type="desktop-application">
+  <id>io.github.rob_vandenberg.denon_remote</id>
+  <name>Denon Remote</name>
+  <summary>A system tray remote for Denon AV receivers</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <developer id="io.github.rob_vandenberg">
+    <name>Rob Vandenberg</name>
+  </developer>
+  <description>
+    <p>
+      Denon Remote is a free remote control for Denon AV receivers that lives in the system tray. It finds the receiver
+      on your network by itself and shows what the receiver has: its inputs with their own names, its zones and its
+      sound modes.
+    </p>
+    <p>
+      Left click opens the remote, middle click mutes, right click opens a quick menu with power, inputs, sound modes
+      and quick select.
+    </p>
+  </description>
+  <pkgname>denon-remote</pkgname>
+  <launchable type="desktop-id">denonremote.desktop</launchable>
+  <icon type="stock">denonremote</icon>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+  </categories>
+  <url type="homepage">https://github.com/rob-vandenberg/denon-remote</url>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>denon-remote</binary>
+  </provides>
+</component>

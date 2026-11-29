@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Denon Remote
+GenericName=AV Receiver Remote
+Comment=Remote control for Denon AV receivers
+Exec=/usr/bin/denon-remote
+TryExec=/usr/bin/denon-remote
+Icon=denonremote
+Terminal=false
+StartupWMClass=denonremote
+Categories=AudioVideo;Audio;Qt;
+Keywords=Denon;HEOS;receiver;amplifier;remote;volume;
