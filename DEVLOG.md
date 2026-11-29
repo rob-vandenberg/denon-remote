@@ -15,3 +15,9 @@ The existing app was copied in and renamed to `denon_remote.py`, with version 0.
 faults came out: PySide6's `QTest.qWait` keeps Python's lock for the whole wait, which froze the fake receiver, so
 `spin()` now waits in an event loop; and a push from the test could mix with a reply from the fake's own thread on
 the same connection, so the fake writes each reply under a lock.
+
+## 2026-11-29, 0.0.19: the app makes its own KWin rule
+
+On KDE Wayland the app creates the window rule `denonremote-position` in `kwinrulesrc` when it is missing (the same
+rule `install.sh` makes) and asks KWin to reload, so an install from a package also keeps the window position. Other
+rules are kept; the rule is made only once. Tested against a temporary config folder.

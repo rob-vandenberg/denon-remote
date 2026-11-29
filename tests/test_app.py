@@ -20,9 +20,10 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 0.0.18"
+__version__ = "test_app.py 0.0.19"
 
 # --- Version history ----------------------------------------------------
+# v0.0.19: Tests that the app creates its KWin rule
 # v0.0.18: PySide6; spin() waits in an event loop, which lets the fake receiver's thread run
 # v0.0.17: Imports denon_remote
 
@@ -264,6 +265,19 @@ saver.x11, saver.enabled = True, False
 saved = []
 saver.capture(QPoint(12, 34), lambda: saved.append(1))
 check("x11 stores position", saved == [1] and o.load_config().get("window") == [12, 34])
+
+# --- KWin rule (KDE Wayland) --------------------------------------------------
+rules_file = os.path.join(os.environ["XDG_CONFIG_HOME"], "kwinrulesrc")
+with open(rules_file, "w") as handle:
+    handle.write("[General]\ncount=1\nrules=other-rule\n\n[other-rule]\nDescription=Someone else's rule\n")
+created = o.ensure_kwin_rule()
+again = o.ensure_kwin_rule()
+text = open(rules_file).read()
+check("kwin rule created", created and "[denonremote-position]" in text and "wmclass=denonremote" in text
+      and "positionrule=4" in text)
+check("kwin rule keeps other rules", "rules=other-rule,denonremote-position" in text and "count=2" in text
+      and "[other-rule]" in text)
+check("kwin rule made only once", not again and text.count("[denonremote-position]") == 1)
 
 print("FAILED" if fails else "ALL PASSED", fails)
 os._exit(1 if fails else 0)

@@ -27,9 +27,10 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QInputDialog, QLabel,
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.18"
+__version__ = "denon_remote.py 0.0.19"
 
 # --- Version history ----------------------------------------------------
+# v0.0.19: On KDE Wayland the app creates its own KWin window rule when it is missing
 # v0.0.18: Moved from PyQt6 to PySide6
 # v0.0.17: Renamed to denon_remote.py; icons now loaded from art/
 
@@ -611,6 +612,31 @@ class State(QObject):
 
 # --- window position ----------------------------------------------------------
 
+KWIN_RULE = "denonremote-position"  # the same rule install.sh makes
+
+
+def ensure_kwin_rule() -> bool:
+    """KDE Wayland: create the window rule that keeps the position, unless it exists. True when it was created."""
+    def config(*args: str) -> str:
+        return subprocess.run(args, capture_output=True, text=True, timeout=2, check=False).stdout.strip()
+
+    try:
+        rules = [r for r in config("kreadconfig6", "--file", "kwinrulesrc", "--group", "General",
+                                   "--key", "rules").split(",") if r]
+        if KWIN_RULE in rules:
+            return False
+        for key, value in (("Description", f"{APP_NAME} window position"), ("wmclass", APP_ID),
+                           ("wmclassmatch", "1"), ("types", "1"), ("positionrule", "4")):
+            config("kwriteconfig6", "--file", "kwinrulesrc", "--group", KWIN_RULE, "--key", key, value)
+        rules.append(KWIN_RULE)
+        config("kwriteconfig6", "--file", "kwinrulesrc", "--group", "General", "--key", "rules", ",".join(rules))
+        config("kwriteconfig6", "--file", "kwinrulesrc", "--group", "General", "--key", "count", str(len(rules)))
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"Could not create the KWin window rule: {error}", file=sys.stderr)
+        return False
+    return True
+
+
 @ClassInfo({"D-Bus Interface": "org.denonremote.Position"})
 class PositionSaver(QObject):
     """Remembers the window position across hides and logins.
@@ -645,6 +671,8 @@ for (const w of workspace.windowList()) {{
         self.timeout.timeout.connect(self._finish)
         runtime = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation)
         self.script_path = Path(runtime) / "denonremote-position.js"
+        if self.enabled and ensure_kwin_rule():
+            self._kwin("/KWin", "org.kde.KWin").call("reconfigure")  # KWin reads the new rule now
 
     def _kwin(self, path: str, interface: str) -> QDBusInterface:
         return QDBusInterface("org.kde.KWin", path, interface, self.bus)
@@ -680,7 +708,7 @@ for (const w of workspace.windowList()) {{
     def setPosition(self, value: str):
         if re.fullmatch(r"-?\d+,-?\d+", value):
             try:
-                subprocess.run(["kwriteconfig6", "--file", "kwinrulesrc", "--group", "denonremote-position",
+                subprocess.run(["kwriteconfig6", "--file", "kwinrulesrc", "--group", KWIN_RULE,
                                 "--key", "position", value], check=False, timeout=2)
             except (OSError, subprocess.SubprocessError) as error:
                 print(f"Could not save window position: {error}", file=sys.stderr)
