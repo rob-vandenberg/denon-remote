@@ -20,9 +20,10 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 0.0.19"
+__version__ = "test_app.py 0.0.20"
 
 # --- Version history ----------------------------------------------------
+# v0.0.20: Tests "Start at login"
 # v0.0.19: Tests that the app creates its KWin rule
 # v0.0.18: PySide6; spin() waits in an event loop, which lets the fake receiver's thread run
 # v0.0.17: Imports denon_remote
@@ -278,6 +279,24 @@ check("kwin rule created", created and "[denonremote-position]" in text and "wmc
 check("kwin rule keeps other rules", "rules=other-rule,denonremote-position" in text and "count=2" in text
       and "[other-rule]" in text)
 check("kwin rule made only once", not again and text.count("[denonremote-position]") == 1)
+
+# --- Start at login -------------------------------------------------------------
+login = next(x for x in a.tray.menu.actions() if x.text() == "Start at login")
+check("start at login off by default", not login.isChecked() and not o.AUTOSTART_PATH.exists())
+login.trigger()
+check("start at login on", login.isChecked() and "Exec=" in o.AUTOSTART_PATH.read_text())
+login.trigger()
+check("start at login off again", not login.isChecked() and not o.AUTOSTART_PATH.exists())
+o.OLD_AUTOSTART_PATH.parent.mkdir(parents=True, exist_ok=True)
+o.OLD_AUTOSTART_PATH.write_text("[Desktop Entry]\n")
+a.tray._show_autostart()
+check("old autostart entry counts as on", login.isChecked())
+login.trigger()
+check("unticking removes the old entry too", not login.isChecked() and not o.OLD_AUTOSTART_PATH.exists())
+os.chmod(o.AUTOSTART_PATH.parent, 0o500)  # a folder the app cannot write to
+login.trigger()
+os.chmod(o.AUTOSTART_PATH.parent, 0o700)
+check("failed write leaves the tick off", not login.isChecked() and not o.AUTOSTART_PATH.exists())
 
 print("FAILED" if fails else "ALL PASSED", fails)
 os._exit(1 if fails else 0)

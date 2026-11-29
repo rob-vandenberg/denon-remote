@@ -27,9 +27,10 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QInputDialog, QLabel,
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.19"
+__version__ = "denon_remote.py 0.0.20"
 
 # --- Version history ----------------------------------------------------
+# v0.0.20: "Start at login" in the tray menu
 # v0.0.19: On KDE Wayland the app creates its own KWin window rule when it is missing
 # v0.0.18: Moved from PyQt6 to PySide6
 # v0.0.17: Renamed to denon_remote.py; icons now loaded from art/
@@ -41,6 +42,8 @@ INFO_PORT = 8080        # web interface; Deviceinfo.xml has the model and MAC ad
 CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
 CONFIG_PATH = CONFIG_HOME / "denonremote" / "config.json"
 OLD_CONFIG_PATH = CONFIG_HOME / "denremote" / "config.json"  # from when the app was called DenRemote
+AUTOSTART_PATH = CONFIG_HOME / "autostart" / f"{APP_ID}.desktop"  # the same file install.sh makes
+OLD_AUTOSTART_PATH = CONFIG_HOME / "autostart" / "denremote.desktop"  # made by install.sh under the old name
 ICON_PATH = Path(__file__).resolve().parent / "art" / "denon-remote.svg"
 TRAY_ICON_PATH = ICON_PATH.with_name("denon-remote-tray.svg")  # simpler, made for 22 px
 
@@ -1390,6 +1393,11 @@ class Tray(QObject):
         self.dimmer_action = self.menu.addAction("Display dimmer", lambda: state.receiver.send("DIM SEL"))
         self.input_actions = QActionGroup(self)
         self.menu.addSeparator()
+        self.autostart_action = self.menu.addAction("Start at login")
+        self.autostart_action.setCheckable(True)
+        self.autostart_action.triggered.connect(self._set_autostart)
+        self.menu.aboutToShow.connect(self._show_autostart)  # the file may change outside the app (install.sh)
+        self._show_autostart()
         self.menu.addAction("Receiver address…", on_address)
         self.menu.addAction("Quit", window.quit)
         self.icon.setContextMenu(self.menu)
@@ -1398,6 +1406,16 @@ class Tray(QObject):
         state.info_changed.connect(self.rebuild)
         self.refresh()
         self.icon.show()
+
+    def _show_autostart(self):
+        self.autostart_action.setChecked(autostart_enabled())
+
+    def _set_autostart(self, on: bool):
+        error = set_autostart(on)
+        self._show_autostart()  # the tick always shows what is really set
+        if error:
+            self.icon.showMessage(APP_NAME, f"Could not change starting at login: {error}",
+                                  QSystemTrayIcon.MessageIcon.Warning)
 
     def rebuild(self):
         self.input_menu.clear()
@@ -1446,6 +1464,36 @@ class Tray(QObject):
 
 
 # --- app ----------------------------------------------------------------------
+
+def autostart_enabled() -> bool:
+    return AUTOSTART_PATH.exists() or OLD_AUTOSTART_PATH.exists()
+
+
+def set_autostart(on: bool) -> str:
+    """Start at login, or not: the autostart entry is a copy of the menu entry, or a small one of its own.
+
+    Returns what went wrong, or "" when it worked."""
+    try:
+        if not on:
+            AUTOSTART_PATH.unlink(missing_ok=True)
+            OLD_AUTOSTART_PATH.unlink(missing_ok=True)
+            return ""
+        menu_entry = QStandardPaths.locate(QStandardPaths.StandardLocation.ApplicationsLocation, f"{APP_ID}.desktop")
+        if menu_entry:
+            text = Path(menu_entry).read_text()
+        else:  # started from the project folder: start this same copy
+            command = (f'"{sys.argv[0]}"' if "__compiled__" in globals()
+                       else f'"{sys.executable}" "{Path(__file__).resolve()}"')
+            text = (f"[Desktop Entry]\nType=Application\nName={APP_NAME}\nExec={command}\nIcon={APP_ID}\n"
+                    "Terminal=false\n")
+        AUTOSTART_PATH.parent.mkdir(parents=True, exist_ok=True)
+        AUTOSTART_PATH.write_text(text)
+        OLD_AUTOSTART_PATH.unlink(missing_ok=True)  # only now: one entry, so the app is never started twice
+    except OSError as error:
+        print(f"Could not change starting at login: {error}", file=sys.stderr)
+        return str(error)
+    return ""
+
 
 def load_config() -> dict:
     path = CONFIG_PATH if CONFIG_PATH.exists() else OLD_CONFIG_PATH

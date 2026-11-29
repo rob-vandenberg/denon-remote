@@ -21,3 +21,10 @@ the same connection, so the fake writes each reply under a lock.
 On KDE Wayland the app creates the window rule `denonremote-position` in `kwinrulesrc` when it is missing (the same
 rule `install.sh` makes) and asks KWin to reload, so an install from a package also keeps the window position. Other
 rules are kept; the rule is made only once. Tested against a temporary config folder.
+
+## 2026-11-29, 0.0.20: Start at login
+
+The tray menu has a tick-box "Start at login", off by default. Ticked, it writes `~/.config/autostart/denonremote.desktop`
+(a copy of the menu entry, or a small entry that starts this same copy when there is no menu entry); unticked, it
+removes it, together with an old `denremote.desktop` from the earlier name. The tick shows whether such a file
+exists, so an autostart set by `install.sh` shows ticked. When the file cannot be written, the tray shows why.

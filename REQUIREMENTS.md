@@ -26,7 +26,7 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
 1. Left click shows or hides the remote. Middle click toggles mute. Right click opens the quick menu.
 2. The tooltip carries the state (input, volume, mute); the icon shows when the receiver is muted.
 3. The quick menu holds: Show remote, Power, Mute, the inputs, Sound mode (the receiver's list and the mode groups),
-   Quick Select 1–4, Display dimmer, Receiver address…, Quit.
+   Quick Select 1–4, Display dimmer, Start at login, Receiver address…, Quit.
 
 ## 4. The remote window
 
