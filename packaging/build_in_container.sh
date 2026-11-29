@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # --- Version ------------------------------------------------------------
-# build_in_container.sh 0.0.22
+# build_in_container.sh 0.0.23
 # --- Version history ----------------------------------------------------
+# v0.0.23: pyproject.toml goes into the program folder: the window title shows the version from it
 # v0.0.22: Every package is kept as a wheel, so Nuitka (which comes as source) installs without PyPI
 # v0.0.21: Initial: compiles denon_remote.py with Nuitka into one program folder, with its own Python and PySide6
 #
@@ -12,7 +13,7 @@ export PIP_CACHE_DIR=/cache/pip NUITKA_CACHE_DIR=/cache/nuitka
 
 # Only what the build needs is copied, never the whole project folder (it holds private files).
 mkdir -p /work
-tar -C /src -cf - denon_remote.py art LICENSE | tar -C /work -xf -
+tar -C /src -cf - denon_remote.py pyproject.toml art LICENSE | tar -C /work -xf -
 python3.14 -m venv /work/venv
 # Nuitka 4.3 corrupts compiled inner functions with PySide6 and Python 3.14 (startup crash, Nuitka issue 4081); 4.2.2 is
 # the last good version. The Python packages come from the wheel folder in /cache/wheels; only a missing one is fetched.
@@ -31,6 +32,7 @@ cd /work
     --enable-plugin=pyside6 \
     --include-qt-plugins=sensible \
     --include-data-dir=art=art \
+    --include-data-files=pyproject.toml=pyproject.toml \
     --output-dir=/out \
     --output-filename=denon-remote \
     denon_remote.py

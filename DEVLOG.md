@@ -36,3 +36,9 @@ exists, so an autostart set by `install.sh` shows ticked. When the file cannot b
 `_x86_64.rpm`. A private release script in the project root commits open changes, builds both packages and starts
 each in a bare Ubuntu 22.04 and Fedora 43 container. 0.0.22: the first build failed because Nuitka comes as source;
 every package is now kept as a wheel. The packages were built and the unpacked program started headless.
+
+## 2026-11-29, 0.0.23: the version in the title bar
+
+The remote window's title bar shows "Denon Remote <version>", the version read from `pyproject.toml`, which now also
+goes into the program folder of the packages and into the copy `install.sh` installs. The application display name
+is the same text, so Qt adds nothing after it; the "Receiver address" dialog carries the same title.

@@ -11,6 +11,7 @@ import re
 import signal
 import subprocess
 import sys
+import tomllib
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,9 +28,10 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QInputDialog, QLabel,
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.20"
+__version__ = "denon_remote.py 0.0.23"
 
 # --- Version history ----------------------------------------------------
+# v0.0.23: The window title is "Denon Remote <version>", the version read from pyproject.toml
 # v0.0.20: "Start at login" in the tray menu
 # v0.0.19: On KDE Wayland the app creates its own KWin window rule when it is missing
 # v0.0.18: Moved from PyQt6 to PySide6
@@ -37,6 +39,18 @@ __version__ = "denon_remote.py 0.0.20"
 
 APP_NAME = "DenonRemote"
 APP_ID = "denonremote"  # matches denonremote.desktop and the icon name
+
+
+def project_version() -> str:
+    """The version lives in pyproject.toml, which lies next to this file (also in the packages and install.sh's copy)."""
+    try:
+        with open(Path(__file__).resolve().with_name("pyproject.toml"), "rb") as handle:
+            return tomllib.load(handle)["project"]["version"]
+    except (OSError, KeyError, tomllib.TOMLDecodeError):
+        return ""
+
+
+TITLE = f"Denon Remote {project_version()}".strip()  # the title bar of the remote window
 PORT = 23               # Denon control protocol (telnet)
 INFO_PORT = 8080        # web interface; Deviceinfo.xml has the model and MAC address
 CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
@@ -962,7 +976,7 @@ class RemoteWindow(QWidget):
         self.saver: PositionSaver | None = None
         self.setObjectName("remote")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.setWindowTitle(APP_NAME)
+        self.setWindowTitle(TITLE)
         self.setWindowIcon(app_icon())
         self.setFixedSize(WINDOW_W, WINDOW_H)
         self.setStyleSheet(STYLE)
@@ -1574,7 +1588,7 @@ class App(QObject):
         save_config(self.config)
 
     def ask_address(self):
-        host, ok = QInputDialog.getText(self.window, APP_NAME, "Receiver IP address or hostname:",
+        host, ok = QInputDialog.getText(self.window, TITLE, "Receiver IP address or hostname:",
                                         text=self.receiver.host)
         host = host.strip()
         if ok and host:
@@ -1593,7 +1607,7 @@ def main() -> int:
     QApplication.setDesktopFileName(APP_ID)
     application = QApplication(sys.argv[:1])
     application.setApplicationName(APP_ID)
-    application.setApplicationDisplayName(APP_NAME)
+    application.setApplicationDisplayName(TITLE)  # the same as the window title, or Qt adds it after the title
     application.setQuitOnLastWindowClosed(False)
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 

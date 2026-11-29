@@ -133,7 +133,7 @@ remove_old_install
 
 rm -rf "$share"  # drops the files of an install from before the rename
 mkdir -p "$share/art" "$(dirname "$bin")" "$(dirname "$menu")" "$(dirname "$icon")"
-cp "$src/denon_remote.py" "$share/"
+cp "$src/denon_remote.py" "$src/pyproject.toml" "$share/"  # the title shows the version from pyproject.toml
 cp "$src/art/denon-remote.svg" "$src/art/denon-remote-tray.svg" "$share/art/"
 cp "$src/art/denon-remote.svg" "$icon"
 
