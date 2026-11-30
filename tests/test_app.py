@@ -21,9 +21,10 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 0.0.31"
+__version__ = "test_app.py 0.0.32"
 
 # --- Version history ----------------------------------------------------
+# v0.0.32: Tests that the window and tray icons follow the dark or light theme
 # v0.0.31: A second start brings the running copy's window forward
 # v0.0.30: Runs on Windows too: the KWin rule and the autostart file on Linux only, the Run key on Windows;
 #          Qt gets -nograb
@@ -404,6 +405,26 @@ win.hide()
 check("second start brings the window forward", o.ask_running_copy(name) and until(lambda: win.isVisible()))
 server.close()
 check("no running copy: the request goes nowhere", not o.ask_running_copy(name))
+
+# --- Icons follow the theme ---------------------------------------------------------
+def same_image(icon, path):
+    return icon.pixmap(22, 22).toImage() == o.app_icon(path).pixmap(22, 22).toImage()
+
+
+check("icon files by theme", [o.icon_path(k, d).name for k in ("icon", "tray") for d in (True, False)]
+      == ["denon-remote-icon-dark.svg", "denon-remote-icon-light.svg",
+          "denon-remote-tray-dark.svg", "denon-remote-tray-light.svg"])
+real_dark_theme = o.dark_theme
+looks = []
+for dark in (True, False):
+    o.dark_theme = lambda tray=False, dark=dark: dark
+    a.tray.update_look()
+    win._update_icon()
+    looks.append(same_image(a.tray.icon.icon(), o.icon_path("tray", dark))
+                 and same_image(win.windowIcon(), o.icon_path("icon", dark)))
+o.dark_theme = real_dark_theme
+check("window and tray take the icon of the theme", looks == [True, True]
+      and not same_image(o.app_icon(o.icon_path("tray", True)), o.icon_path("tray", False)))
 
 # --- Qt gets -nograb (L-10) -------------------------------------------------------
 check("qt gets -nograb", "-nograb" in o.qt_arguments() and o.qt_arguments()[0] == sys.argv[0])

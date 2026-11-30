@@ -6,8 +6,8 @@
 #   ./install.sh --no-autostart   stop starting it at login
 #   ./install.sh --uninstall      remove it (your settings are kept)
 #
-# Run it again after changing denon_remote.py, art/denon-remote.svg (start menu and window) or
-# art/denon-remote-tray.svg (system tray) to update the installed copy.
+# Run it again after changing denon_remote.py, art/denon-remote.svg (start menu), art/denon-remote-icon-*.svg
+# (window) or art/denon-remote-tray-*.svg (system tray) to update the installed copy.
 set -e
 
 src=$(dirname "$(readlink -f "$0")")
@@ -112,7 +112,8 @@ case "$1" in
         ;;
 esac
 
-for file in denon_remote.py art/denon-remote.svg art/denon-remote-tray.svg; do
+icons="denon-remote-icon-dark.svg denon-remote-icon-light.svg denon-remote-tray-dark.svg denon-remote-tray-light.svg"
+for file in denon_remote.py art/denon-remote.svg $(for i in $icons; do echo "art/$i"; done); do
     if [ ! -f "$src/$file" ]; then
         echo "$file was not found next to install.sh in $src." >&2
         exit 1
@@ -139,7 +140,7 @@ remove_old_install
 rm -rf "$share"  # drops the files of an install from before the rename
 mkdir -p "$share/art" "$(dirname "$bin")" "$(dirname "$menu")" "$(dirname "$icon")"
 cp "$src/denon_remote.py" "$src/pyproject.toml" "$share/"  # the title shows the version from pyproject.toml
-cp "$src/art/denon-remote.svg" "$src/art/denon-remote-tray.svg" "$share/art/"
+for i in $icons; do cp "$src/art/$i" "$share/art/"; done
 cp "$src/art/denon-remote.svg" "$icon"
 
 cat > "$bin" <<EOF

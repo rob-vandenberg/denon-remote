@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # --- Version ------------------------------------------------------------
-# build_in_container.sh 0.0.27
+# build_in_container.sh 0.0.32
 # --- Version history ----------------------------------------------------
+# v0.0.32: The four icons the app uses (app and tray, dark and light) go into the program folder
 # v0.0.27: Only the two icons the app uses go into the program folder, not the whole art folder
 # v0.0.23: pyproject.toml goes into the program folder: the window title shows the version from it
 # v0.0.22: Every package is kept as a wheel, so Nuitka (which comes as source) installs without PyPI
@@ -32,13 +33,16 @@ cd /work
     --assume-yes-for-downloads \
     --enable-plugin=pyside6 \
     --include-qt-plugins=sensible \
-    --include-data-files=art/denon-remote.svg=art/denon-remote.svg \
-    --include-data-files=art/denon-remote-tray.svg=art/denon-remote-tray.svg \
+    --include-data-files=art/denon-remote-icon-dark.svg=art/denon-remote-icon-dark.svg \
+    --include-data-files=art/denon-remote-icon-light.svg=art/denon-remote-icon-light.svg \
+    --include-data-files=art/denon-remote-tray-dark.svg=art/denon-remote-tray-dark.svg \
+    --include-data-files=art/denon-remote-tray-light.svg=art/denon-remote-tray-light.svg \
     --include-data-files=pyproject.toml=pyproject.toml \
     --output-dir=/out \
     --output-filename=denon-remote \
     denon_remote.py
 # Nuitka names the folder after the script; the packages expect denon-remote.dist.
 mv /out/denon_remote.dist /out/denon-remote.dist
-[[ -f /out/denon-remote.dist/art/denon-remote.svg && -f /out/denon-remote.dist/art/denon-remote-tray.svg ]] \
-    || { echo "The icons are missing from the program folder." >&2; exit 1; }
+for icon in denon-remote-icon-dark.svg denon-remote-icon-light.svg denon-remote-tray-dark.svg denon-remote-tray-light.svg; do
+    [[ -f /out/denon-remote.dist/art/$icon ]] || { echo "art/$icon is missing from the program folder." >&2; exit 1; }
+done

@@ -27,6 +27,8 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
 2. The tooltip carries the state (input, volume, mute); the icon shows when the receiver is muted.
 3. The quick menu holds: Show remote, Power, Mute, the inputs, Sound mode (the receiver's list and the mode groups),
    Quick Select 1–4, Display dimmer, Start at login, Receiver address…, Quit.
+4. The tray shows `art/denon-remote-tray-dark.svg` in a dark theme and `art/denon-remote-tray-light.svg` in a light
+   one (on Windows the theme of the taskbar), and changes when the theme does.
 
 ## 4. The remote window
 
@@ -69,3 +71,7 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
    PySide6.
 3. Windows 10 and Windows 11: a setup made with Inno Setup (`denon-remote_<version>_x64_setup.exe`), with a Start
    menu entry and an uninstaller, for all users or for the person alone; it carries its own Python and Qt.
+4. The icons: `art/denon-remote.svg` is the icon of the Start menu entry that starts the app (and of the Windows
+   program and setup). Everywhere inside the app (the window's title bar, taskbar, Alt+Tab) the app shows
+   `art/denon-remote-icon-dark.svg` in a dark theme and `art/denon-remote-icon-light.svg` in a light one; the tray
+   has its own pair (3.4).

@@ -105,3 +105,11 @@ The running copy listens on a local channel of its own (Qt's QLocalServer, one n
 the lock taken, sends "show" on that channel and quits; the running copy shows its window in front, also from the
 tray or minimised. On Windows Qt writes to the channel in the background, so the second start waits (at most 1 s)
 until the message has gone out before it quits.
+
+## 2026-11-30, 0.0.32: the icons follow the dark or light theme
+
+`art/` holds five icons. `denon-remote.svg` stays the Start menu icon (Linux menu entry, Windows `.ico`). The window
+shows `denon-remote-icon-dark.svg` or `-light.svg`, the tray `denon-remote-tray-dark.svg` or `-light.svg`, chosen by
+Qt's colour scheme (the window colour's brightness when Qt does not know it); on Windows the tray follows the
+taskbar's own theme (`SystemUsesLightTheme`). Both change when Qt reports a new colour scheme. The packages, the
+Windows setup and `install.sh` carry the four new files instead of the old `denon-remote-tray.svg`.

@@ -35,9 +35,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QI
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.31"
+__version__ = "denon_remote.py 0.0.32"
 
 # --- Version history ----------------------------------------------------
+# v0.0.32: The window and tray icons follow the dark or light theme: art/denon-remote-icon-dark.svg and -light.svg
+#          in the app, art/denon-remote-tray-dark.svg and -light.svg in the tray; they change when the theme does
 # v0.0.31: A second start brings the running copy's window to the front and quits
 # v0.0.30: The buttons of the address dialog have room again; runs on Windows 10 and 11: settings in %APPDATA%, the window places itself, "Start at login" in the
 #          Run key, D-Bus and KWin on Linux only; Qt gets -nograb (L-10)
@@ -83,8 +85,9 @@ OLD_AUTOSTART_PATHS = (CONFIG_HOME / "autostart" / "denonremote.desktop",  # mad
                        CONFIG_HOME / "autostart" / "denremote.desktop")
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"  # Windows: the user's programs started at login
 RUN_NAME = "Denon Remote"
-ICON_PATH = Path(__file__).resolve().parent / "art" / "denon-remote.svg"
-TRAY_ICON_PATH = ICON_PATH.with_name("denon-remote-tray.svg")  # simpler, made for 22 px
+ART = Path(__file__).resolve().parent / "art"  # the start menu icon (denon-remote.svg) is the packages' business
+# Windows: the taskbar, and the tray on it, has its own theme ("Windows mode"), apart from the apps' ("app mode").
+PERSONALIZE_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 
 RECONNECT_MS = 5000
 POLL_MS = 30000          # the receiver pushes changes; this only proves the link is alive
@@ -907,17 +910,40 @@ QSlider::handle:horizontal:disabled, QSlider::sub-page:horizontal:disabled {{ ba
 """
 
 
-# Used only when art/denon-remote.svg is missing: a receiver front panel.
+# Used only when the icons in art/ are missing: a receiver front panel.
 FALLBACK_ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
                  '<rect x="2" y="15" width="60" height="34" rx="4" fill="#2b2f33" stroke="#aab2b7" stroke-width="2"/>'
                  '<circle cx="11" cy="32" r="6" fill="#d5dade"/><circle cx="53" cy="32" r="6" fill="#d5dade"/>'
                  '<rect x="20" y="25" width="24" height="14" rx="1.5" fill="#4fc3f7"/></svg>')
 
 
-def app_icon(opacity: float = 1.0, path: Path = ICON_PATH) -> QIcon:
-    """An icon from an SVG in art/ (denon-remote.svg unless told otherwise)."""
-    if path != ICON_PATH and not path.exists():
-        path = ICON_PATH
+def dark_theme(tray: bool = False) -> bool:
+    """True when the desktop is dark. On Windows the tray follows the taskbar's own theme; everything else follows
+    Qt's colour scheme, or, when Qt does not know it, the brightness of the window colour."""
+    if WINDOWS and tray:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, PERSONALIZE_KEY) as key:
+                return winreg.QueryValueEx(key, "SystemUsesLightTheme")[0] == 0
+        except OSError:
+            pass  # an older Windows without the setting
+    scheme = QGuiApplication.styleHints().colorScheme()
+    if scheme != Qt.ColorScheme.Unknown:
+        return scheme == Qt.ColorScheme.Dark
+    return QGuiApplication.palette().window().color().lightness() < 128
+
+
+def icon_path(kind: str, dark: bool) -> Path:
+    """art/denon-remote-<kind>-<dark|light>.svg, kind "icon" (in the app) or "tray"; a missing tray icon gives way to
+    the app icon of the same theme, and the other way round."""
+    shade = "dark" if dark else "light"
+    path = ART / f"denon-remote-{kind}-{shade}.svg"
+    if not path.exists():
+        path = ART / f"denon-remote-{'icon' if kind == 'tray' else 'tray'}-{shade}.svg"
+    return path
+
+
+def app_icon(path: Path, opacity: float = 1.0) -> QIcon:
+    """An icon from an SVG in art/; the front panel drawing when it is missing or broken."""
     renderer = QSvgRenderer(str(path)) if path.exists() else QSvgRenderer()
     if not renderer.isValid():
         renderer = QSvgRenderer(QByteArray(FALLBACK_ICON.encode()))
@@ -1082,7 +1108,8 @@ class RemoteWindow(QWidget):
         self.setObjectName("remote")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setWindowTitle(TITLE)
-        self.setWindowIcon(app_icon())
+        self._update_icon()
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self._update_icon)
 
         self.volume_timer = QTimer(self, singleShot=True, interval=VOLUME_SEND_MS)
         self.volume_timer.timeout.connect(self._flush_volume)
@@ -1574,6 +1601,10 @@ class RemoteWindow(QWidget):
     def quit(self):
         self._leave(QApplication.quit)
 
+    def _update_icon(self, *_):
+        """The app icon of the current theme, dark or light."""
+        self.setWindowIcon(app_icon(icon_path("icon", dark_theme())))
+
     def bring_forward(self):
         """Show the window in front, whether it was hidden in the tray, minimised or behind other windows."""
         if self.isMinimized():
@@ -1676,7 +1707,7 @@ class Tray(QObject):
         on = state.online and state.power.get(1, False)
         muted = state.muted.get(1, False)
 
-        # The tray uses art/denon-remote-tray.svg, drawn for its small size; the tooltip carries the state.
+        # The tray uses its own icon, drawn for its small size; the tooltip carries the state.
         if not state.online:
             text = "Not connected"
         elif not on:
@@ -1685,8 +1716,8 @@ class Tray(QObject):
             volume = "muted" if muted else state.format_volume(state.volume.get(1))
             text = f"{state.info.model}\n{state.source_name()} · {volume}\n{state.mode_name()}"
         if self.look is None:
-            self.look = app_icon(path=TRAY_ICON_PATH)
-            self.icon.setIcon(self.look)
+            self.update_look()
+            QGuiApplication.styleHints().colorSchemeChanged.connect(self.update_look)
         self.icon.setToolTip(text)
 
         self.power_action.setEnabled(state.online)
@@ -1696,6 +1727,11 @@ class Tray(QObject):
         self.mute_action.setChecked(muted)
         for action in self.input_actions.actions():
             action.setChecked(state.same_source(1, action.data()))
+
+    def update_look(self, *_):
+        """The tray icon of the current theme, dark or light (on Windows: the taskbar's theme)."""
+        self.look = icon_path("tray", dark_theme(tray=True))
+        self.icon.setIcon(app_icon(self.look))
 
 
 # --- app ----------------------------------------------------------------------
