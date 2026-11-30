@@ -11,3 +11,4 @@ PROJECT-RULES.md
 build-*.sh
 build-release.bat
 push-to-development.sh
+art/backup/
