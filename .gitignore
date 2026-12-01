@@ -12,3 +12,9 @@ build-*.sh
 build-release.bat
 push-to-development.sh
 art/backup/
+commit.sh
+push.sh
+build.sh
+release.sh
+build.bat
+release.bat
