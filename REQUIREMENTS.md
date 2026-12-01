@@ -40,7 +40,8 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
    limit comes from the receiver.
 4. Sound modes: Movie, Music, Game, Pure (Pure Direct), and the receiver's full list for the current input as plain
    lines right of the arrow cross, one per line, no drop-down: a click selects that mode; the other modes are light
-   grey, the active one is white with a small white dot in front (and scrolled into view); a longer list scrolls with the wheel. A mode is reached by a direct command where the receiver accepts one, otherwise
+   grey, the active one is white with a small white dot in front (in the light theme: mid grey, and black with a
+   black dot) (and scrolled into view); a longer list scrolls with the wheel. A mode is reached by a direct command where the receiver accepts one, otherwise
    by stepping.
 5. Zones: Zone 2 (and further zones the receiver reports) with their own power, input and volume; switching zone off
    leaves the main zone on.
@@ -48,6 +49,10 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
 7. Interface size: the icon left in the bottom bar opens a slider from 50% to 200% in steps of 5%. The whole window
    takes the size when the mouse button is released, at a click on the track, a wheel notch, or Left and Right. The
    size is remembered between starts.
+8. Theme: the button left of the interface size icon in the bottom bar (a half dark, half light circle) switches the
+   window between a dark and a light theme at once: colours, icons and window icon. The choice is remembered
+   between starts; until the first click the window follows the desktop's theme, also when that changes. The tray
+   icon follows the desktop, not this button.
 
 ## 5. Behaviour
 
@@ -73,5 +78,9 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
    menu entry and an uninstaller, for all users or for the person alone; it carries its own Python and Qt.
 4. The icons: `art/denon-remote.svg` is the icon of the Start menu entry that starts the app (and of the Windows
    program and setup). Everywhere inside the app (the window's title bar, taskbar, Alt+Tab) the app shows
-   `art/denon-remote-icon-dark.svg` in a dark theme and `art/denon-remote-icon-light.svg` in a light one; the tray
+   `art/denon-remote-icon-dark.svg` in the dark theme of the window and `art/denon-remote-icon-light.svg` in its light
+   one (4.8); the tray
    has its own pair (3.4).
+5. The icons inside the window are SVG files the owner can edit: `art/icons-dark/` and `art/icons-light/` hold every
+   icon once for each theme, under the same name. The app recolours an icon (on, dimmed) by swapping the file's own
+   colour, which is the theme's icon colour.

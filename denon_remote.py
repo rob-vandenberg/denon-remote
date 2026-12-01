@@ -822,7 +822,7 @@ FAVORITES = [("BD", "Blu-ray", "disc"), ("SAT/CBL", "CBL/SAT", "cable"), ("GAME1
              ("MPLAY", "Media Player", "stream"), ("TV", "TV Audio", "tv"), ("NET", "HEOS Music", "globe"),
              ("TUNER", "Tuner", "antenna")]
 SOURCE_ICONS = {code: icon for code, _, icon in FAVORITES} | {
-    "GAME": "game", "DVD": "disc", "CD": "disc", "PHONO": "phono", "AUX1": "aux", "AUX2": "aux",
+    "GAME": "game", "DVD": "disc", "CD": "disc", "PHONO": "phono", "AUX1": "auxiliary", "AUX2": "auxiliary",
     "BT": "bluetooth", "USB/IPOD": "pc", "USB": "pc", "SOURCE": "receiver"}
 MAIN_MODES = [("Movie", "MOVIE"), ("Music", "MUSIC"), ("Game", "GAME"), ("Pure", "PURE DIRECT")]
 
@@ -1519,7 +1519,7 @@ class RemoteWindow(QWidget):
         bit = 1 << (self.zone_id - 1)
         selectors = [s for s in self.state.info.selectors if s.zones & bit][:12]  # three rows fit
         for index, selector in enumerate(selectors):
-            button = self._tile(selector.name, SOURCE_ICONS.get(selector.id, "aux"), index, 156,
+            button = self._tile(selector.name, SOURCE_ICONS.get(selector.id, "auxiliary"), index, 156,
                                 lambda s=selector.id: self.state.set_source(self.zone_id, s))
             button.setCheckable(True)
             button.setProperty("selector", selector.id)

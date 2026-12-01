@@ -21,9 +21,10 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 0.0.32"
+__version__ = "test_app.py 0.0.33"
 
 # --- Version history ----------------------------------------------------
+# v0.0.33: Tests the theme button, the saved theme, following the desktop, and the icon files of both themes
 # v0.0.32: Tests that the window and tray icons follow the dark or light theme
 # v0.0.31: A second start brings the running copy's window forward
 # v0.0.30: Runs on Windows too: the KWin rule and the autostart file on Linux only, the Run key on Windows;
@@ -196,8 +197,8 @@ check("back to Dolby Atmos/DSurr", until(lambda: w.active_mode() == "Dolby Atmos
 check("receiver's mode list known", until(lambda: s.mode_options == [n for n, _ in __import__("fake_receiver").MODE_LIST]))
 items = {w.mode_list.item(i).text(): w.mode_list.item(i) for i in range(w.mode_list.count())}
 check("list shows the receiver's modes", list(items) == [n for n, _ in __import__("fake_receiver").MODE_LIST])
-check("active mode white with a dot", w.active_mode() == "Dolby Atmos/DSurr"
-      and items["Dolby Atmos/DSurr"].foreground().color().name() == "#ffffff"
+check("active mode in its colour with a dot", w.active_mode() == "Dolby Atmos/DSurr"
+      and items["Dolby Atmos/DSurr"].foreground().color().name() == o.C["mode_active"]
       and not items["Dolby Atmos/DSurr"].icon().pixmap(10, 10).toImage().pixelColor(5, 5).alpha() == 0
       and items["Stereo"].icon().pixmap(10, 10).toImage().pixelColor(5, 5).alpha() == 0)
 check("no drop-down left", not hasattr(w, "mode_label"))
@@ -419,12 +420,52 @@ looks = []
 for dark in (True, False):
     o.dark_theme = lambda tray=False, dark=dark: dark
     a.tray.update_look()
-    win._update_icon()
-    looks.append(same_image(a.tray.icon.icon(), o.icon_path("tray", dark))
-                 and same_image(win.windowIcon(), o.icon_path("icon", dark)))
+    looks.append(same_image(a.tray.icon.icon(), o.icon_path("tray", dark)))
 o.dark_theme = real_dark_theme
-check("window and tray take the icon of the theme", looks == [True, True]
+check("tray takes the icon of the desktop's theme", looks == [True, True]
       and not same_image(o.app_icon(o.icon_path("tray", True)), o.icon_path("tray", False)))
+
+# --- Dark and light theme ------------------------------------------------------------
+used = set(o.SOURCE_ICONS.values()) | {"auxiliary"}  # the icon of every input without one of its own
+real_icon_file = o.icon_file
+o.icon_file = lambda name: (used.add(name), real_icon_file(name))[1]
+start_dark = o._dark
+win.theme_button.click()  # the other theme: every icon of the window is drawn again
+switched = o._dark != start_dark
+win.theme_button.click()
+o.icon_file = real_icon_file
+missing = [f"{shade}/{name}" for shade in ("icons-dark", "icons-light") for name in sorted(used)
+           if not (o.ART / shade / f"{name}.svg").is_file()]
+check(f"every icon in both folders (missing: {missing})", switched and "theme" in used and not missing)
+
+o.set_theme(True)
+win.theme_choice = "dark"
+win._use_theme(True)
+win.theme_button.click()
+tray_look = a.tray.look
+check("theme button: light at once", not o._dark and o.C == o.LIGHT and o.LIGHT["window"] in win.styleSheet()
+      and same_image(win.windowIcon(), o.icon_path("icon", False)) and win.theme_button.toolTip() == "Dark theme")
+check("light icons drawn in the light colour",
+      win.theme_button.icon().pixmap(24, 24).toImage() == o.svg_icon("theme").pixmap(24, 24).toImage()
+      and o.icon_file("theme").parent.name == "icons-light")
+check("the tray keeps the desktop's theme", a.tray.look == tray_look)
+check("theme choice saved", o.load_config().get("theme") == "light")
+check("saved theme read at start", [o.valid_theme(v) for v in ("light", "dark", None, "blue", 1)]
+      == ["light", "dark", "", "", ""])
+win.theme_button.click()
+check("theme button: dark again", o._dark and o.C == o.DARK and o.load_config().get("theme") == "dark"
+      and same_image(win.windowIcon(), o.icon_path("icon", True)))
+
+o.dark_theme = lambda tray=False: False
+win._on_desktop_theme()
+check("a chosen theme ignores the desktop", o._dark)
+win.theme_choice = ""
+win._on_desktop_theme()
+check("without a choice the window follows the desktop", not o._dark and o.C == o.LIGHT)
+o.dark_theme = lambda tray=False: True
+win._on_desktop_theme()
+check("and back", o._dark and o.C == o.DARK)
+o.dark_theme = real_dark_theme
 
 # --- Qt gets -nograb (L-10) -------------------------------------------------------
 check("qt gets -nograb", "-nograb" in o.qt_arguments() and o.qt_arguments()[0] == sys.argv[0])

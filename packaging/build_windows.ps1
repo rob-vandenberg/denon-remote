@@ -1,6 +1,7 @@
 # --- Version ------------------------------------------------------------
-# build_windows.ps1 0.0.32
+# build_windows.ps1 0.0.33
 # --- Version history ----------------------------------------------------
+# v0.0.33: The icon folders art\icons-dark and art\icons-light go into the program folder
 # v0.0.32: The four icons the app uses (app and tray, dark and light) go into the program folder
 # v0.0.30: Initial: the Windows program folder and setup of Denon Remote
 #
@@ -41,6 +42,8 @@ if ($LASTEXITCODE -ne 0) { throw "the icon could not be made" }
     --include-data-files="$Root\art\denon-remote-icon-light.svg=art\denon-remote-icon-light.svg" `
     --include-data-files="$Root\art\denon-remote-tray-dark.svg=art\denon-remote-tray-dark.svg" `
     --include-data-files="$Root\art\denon-remote-tray-light.svg=art\denon-remote-tray-light.svg" `
+    --include-data-dir="$Root\art\icons-dark=art\icons-dark" `
+    --include-data-dir="$Root\art\icons-light=art\icons-light" `
     --include-data-files="$Root\pyproject.toml=pyproject.toml" `
     --windows-console-mode=disable `
     --windows-icon-from-ico=$Icon `
@@ -55,7 +58,8 @@ if ($LASTEXITCODE -ne 0) { throw "the icon could not be made" }
 if ($LASTEXITCODE -ne 0) { throw "Nuitka failed" }
 # Nuitka names the folder after the script; the setup expects denon-remote.dist.
 Rename-Item "$Build\denon_remote.dist" "denon-remote.dist"
-foreach ($Needed in "art\denon-remote-icon-dark.svg", "art\denon-remote-icon-light.svg", "art\denon-remote-tray-dark.svg", "art\denon-remote-tray-light.svg", "pyproject.toml") {
+foreach ($Needed in "art\denon-remote-icon-dark.svg", "art\denon-remote-icon-light.svg", "art\denon-remote-tray-dark.svg", "art\denon-remote-tray-light.svg",
+        "art\icons-dark\theme.svg", "art\icons-light\theme.svg", "pyproject.toml") {
     if (-not (Test-Path "$Build\denon-remote.dist\$Needed")) { throw "$Needed is missing from the program folder" }
 }
 

@@ -113,3 +113,13 @@ shows `denon-remote-icon-dark.svg` or `-light.svg`, the tray `denon-remote-tray-
 Qt's colour scheme (the window colour's brightness when Qt does not know it); on Windows the tray follows the
 taskbar's own theme (`SystemUsesLightTheme`). Both change when Qt reports a new colour scheme. The packages, the
 Windows setup and `install.sh` carry the four new files instead of the old `denon-remote-tray.svg`.
+
+## 2026-12-01, 0.0.33: dark and light theme, icons as files
+
+The 29 icon shapes left `denon_remote.py` for SVG files in `art/icons-dark/` and `art/icons-light/` (one per icon
+and theme, in the theme's icon colour; the app swaps that colour where it needs another). A light colour set
+(`LIGHT`) stands next to the dark one (`DARK`), including the colours that were white in the code. A new button left
+of the interface size icon (`theme.svg`, drawn by the owner) switches the window between the two at once; the
+window is built again as after a size change. The choice is saved as `"theme"` in `config.json`; without it the
+window follows the desktop. The tray keeps following the desktop. The packages, the Windows setup and `install.sh`
+carry both folders.

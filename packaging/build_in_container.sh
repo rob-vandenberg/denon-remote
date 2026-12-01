@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # --- Version ------------------------------------------------------------
-# build_in_container.sh 0.0.32
+# build_in_container.sh 0.0.33
 # --- Version history ----------------------------------------------------
+# v0.0.33: The icon folders art/icons-dark and art/icons-light go into the program folder
 # v0.0.32: The four icons the app uses (app and tray, dark and light) go into the program folder
 # v0.0.27: Only the two icons the app uses go into the program folder, not the whole art folder
 # v0.0.23: pyproject.toml goes into the program folder: the window title shows the version from it
@@ -37,12 +38,15 @@ cd /work
     --include-data-files=art/denon-remote-icon-light.svg=art/denon-remote-icon-light.svg \
     --include-data-files=art/denon-remote-tray-dark.svg=art/denon-remote-tray-dark.svg \
     --include-data-files=art/denon-remote-tray-light.svg=art/denon-remote-tray-light.svg \
+    --include-data-dir=art/icons-dark=art/icons-dark \
+    --include-data-dir=art/icons-light=art/icons-light \
     --include-data-files=pyproject.toml=pyproject.toml \
     --output-dir=/out \
     --output-filename=denon-remote \
     denon_remote.py
 # Nuitka names the folder after the script; the packages expect denon-remote.dist.
 mv /out/denon_remote.dist /out/denon-remote.dist
-for icon in denon-remote-icon-dark.svg denon-remote-icon-light.svg denon-remote-tray-dark.svg denon-remote-tray-light.svg; do
+for icon in denon-remote-icon-dark.svg denon-remote-icon-light.svg denon-remote-tray-dark.svg denon-remote-tray-light.svg \
+        icons-dark/theme.svg icons-light/theme.svg; do
     [[ -f /out/denon-remote.dist/art/$icon ]] || { echo "art/$icon is missing from the program folder." >&2; exit 1; }
 done
