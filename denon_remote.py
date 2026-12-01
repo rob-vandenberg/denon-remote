@@ -35,9 +35,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QI
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.32"
+__version__ = "denon_remote.py 0.0.33"
 
 # --- Version history ----------------------------------------------------
+# v0.0.33: A dark and a light theme: a button in the bottom bar switches them, the choice is remembered (without one
+#          the window follows the desktop); the icons are SVG files in art/icons-dark/ and art/icons-light/
 # v0.0.32: The window and tray icons follow the dark or light theme: art/denon-remote-icon-dark.svg and -light.svg
 #          in the app, art/denon-remote-tray-dark.svg and -light.svg in the tray; they change when the theme does
 # v0.0.31: A second start brings the running copy's window to the front and quits
@@ -796,6 +798,11 @@ def valid_size(value) -> int:
     return round(value / SIZE_STEP) * SIZE_STEP
 
 
+def valid_theme(value) -> str:
+    """A saved theme choice, "dark" or "light"; anything else is no choice: the window follows the desktop."""
+    return value if value in ("dark", "light") else ""
+
+
 def set_size(percent: int):
     global _scale
     _scale = percent / 100
@@ -824,40 +831,10 @@ ICONS = {id_: icon for id_, _, icon in FAVORITES} | {
 SERVICE_LABELS = {"18": "Airplay", "F0": "USB Front", "40": "Chromecast"}
 DEFAULT_MODES = [("Movie", "MOVIE"), ("Music", "MUSIC"), ("Game", "GAME"), ("THX", "04")]
 
-ICONS = {
-    "home": '<path d="M3 11.5 12 3l9 8.5M5.5 9.5V21h5v-6h3v6h5V9.5"/>',
-    "grid": '<path d="M3 3h18v18H3zM12 3v18M3 12h18"/>',
-    "speaker": '<path d="M3 9v6h4l5 4V5L7 9zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11M20.5 4a11.5 11.5 0 0 1 0 16"/>',
-    "disc": '<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="3"/>',
-    "cable": '<path d="M2 8h20v8H2zM5 16v2M19 16v2M5 11h8M16 11h3"/>',
-    "game": '<path d="M7 7h10a5 5 0 0 1 5 5l.5 4a2.5 2.5 0 0 1-4.5 1.5L16 15H8l-2 2.5A2.5 2.5 0 0 1 1.5 16L2 12a5 5 0 0 1 5-5zM7 9.5v4M5 11.5h4M15 10.5h1M17.5 12.5h1"/>',
-    "power": '<path d="M12 2.5v9M7 5.5a9 9 0 1 0 10 0"/>',
-    "antenna": '<path d="M12 11v10M10 9a2 2 0 1 1 4 0 2 2 0 0 1-4 0zM7.5 13a6 6 0 0 1 0-8.5M16.5 4.5a6 6 0 0 1 0 8.5M5 15.5a10 10 0 0 1 0-13.5M19 2a10 10 0 0 1 0 13.5"/>',
-    "globe": '<circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c3 3 4 6 4 9.5s-1 6.5-4 9.5c-3-3-4-6-4-9.5s1-6.5 4-9.5z"/>',
-    "aux": '<path d="M2 5h20v14H2zM5 8h11v8H5zM9 10l4 2-4 2zM19 8v1M19 12v1"/>',
-    "up": '<path d="M5 15.5l7-7 7 7"/>',
-    "down": '<path d="M5 8.5l7 7 7-7"/>',
-    "left": '<path d="M15.5 5l-7 7 7 7"/>',
-    "right": '<path d="M8.5 5l7 7-7 7"/>',
-    "square": '<path d="M4.5 4.5h15v15h-15z"/>',
-    "repeat": '<path d="M3 12V7h16M16 4l3 3-3 3M21 12v5H5M8 14l-3 3 3 3"/>',
-    "back": '<path d="M21.5 12h-19M9.5 5l-7 7 7 7"/>',
-    "receiver": '<path d="M3 4h18v9H3zM6 8.5h8M12 13v4M4 20h16M12 17v3"/>',
-    "size": '<path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M8.5 8.5h7v7h-7z"/>',
-    "tower": '<path d="M6 2h12v20H6z"/><circle cx="12" cy="7" r="2"/><circle cx="12" cy="15" r="3.5"/>',
-    "cast": '<path d="M4 11V5h16v12h-6M3 13a7 7 0 0 1 7 7M3 17a3 3 0 0 1 3 3"/>',
-    "gear": '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
-    "more": '<path d="M4 12h.5M12 12h.5M20 12h.5" stroke-width="2.6" stroke-linecap="round"/>',
-    "stream": '<path d="M3 5h18v11H3zM6 20h12M9 13a3 3 0 0 1 6 0M6.5 13a5.5 5.5 0 0 1 11 0"/>',
-    "pc": '<path d="M2 5h13v10H2zM5 19h7M8.5 15v4M17 5h5v14h-5zM19 8h1"/>',
-    "tv": '<path d="M2 5h20v13H2zM8 21h8M12 18v3"/>',
-    "phono": '<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="3.5" fill="COLOR"/>',
-    "bluetooth": '<path d="M7 7l10 10-5 5V2l5 5L7 17"/>',
-    "mute": '<path d="M3 9v6h4l5 4V5L7 9zM16 9l6 6M22 9l-6 6"/>',
-}
 
-# Dark theme. Every colour in the window comes from here.
-COLORS = {
+# The two themes. Every colour in the window comes from here; "icon" is also the colour the icon files in
+# art/icons-dark/ and art/icons-light/ are drawn in, which the app swaps for another where it needs one.
+DARK = {
     "window": "#1e2124",     # page background
     "bar": "#2a2e32",        # top and bottom bars
     "bar_hover": "#3a4046",
@@ -873,8 +850,40 @@ COLORS = {
     "accent_light": "#5aa0e6",
     "border": "#4a5056",
     "flyout": "#2a2e32",
+    "nav_icon": "#ffffff",   # the icons of the top bar
+    "on_accent": "#ffffff",  # text and icons on the accent blue
+    "mode_active": "#ffffff",  # the active sound mode and its dot
 }
-C = COLORS
+LIGHT = {
+    "window": "#f3f4f6",
+    "bar": "#e2e5e8",
+    "bar_hover": "#d2d6da",
+    "text": "#1e2124",
+    "text_dim": "#6b7177",
+    "icon": "#3a3f44",
+    "tile": "#e6e9ec",
+    "tile_hover": "#d9dde1",
+    "tile_pressed": "#cbd0d5",
+    "tile_disabled": "#eceef0",
+    "text_disabled": "#a3a9ae",
+    "accent": "#2b6cb0",
+    "accent_light": "#3d85d0",
+    "border": "#c2c7cc",
+    "flyout": "#e2e5e8",
+    "nav_icon": "#1e2124",
+    "on_accent": "#ffffff",
+    "mode_active": "#000000",
+}
+C = dict(DARK)  # the colours of the current theme
+_dark = True
+
+
+def set_theme(dark: bool):
+    """Every colour and icon drawn after this call comes from the dark or the light theme."""
+    global _dark
+    _dark = dark
+    C.clear()
+    C.update(DARK if dark else LIGHT)
 
 def style_sheet() -> str:
     """The style of the remote window at the interface size."""
@@ -891,7 +900,7 @@ QToolButton {{ border: none; background: transparent; }}
 QPushButton {{ background: {C["tile"]}; color: {C["text"]}; border: none; font-size: {px(16)}px; }}
 QPushButton:hover {{ background: {C["tile_hover"]}; }}
 QPushButton:pressed {{ background: {C["tile_pressed"]}; }}
-QPushButton:checked {{ background: {C["accent"]}; color: #ffffff; }}
+QPushButton:checked {{ background: {C["accent"]}; color: {C["on_accent"]}; }}
 QPushButton:disabled {{ background: {C["tile_disabled"]}; color: {C["text_disabled"]}; }}
 QDialogButtonBox QPushButton {{ padding: {px(5)}px {px(16)}px; min-width: {px(60)}px; margin-left: {px(8)}px; }}
 #tile {{ font-size: {px(13)}px; text-align: left; padding-left: {px(10)}px; }}
@@ -959,13 +968,22 @@ def app_icon(path: Path, opacity: float = 1.0) -> QIcon:
     return icon
 
 
+def icon_file(name: str) -> Path:
+    """art/icons-dark/<name>.svg or art/icons-light/<name>.svg, by the current theme."""
+    return ART / f"icons-{'dark' if _dark else 'light'}" / f"{name}.svg"
+
+
 def svg_pixmap(name: str, color: str, size: int) -> QPixmap:
-    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
-           f'stroke="{color}" stroke-width="1.3" stroke-linejoin="round">'
-           f'{ICONS[name].replace("COLOR", color)}</svg>')
+    """An icon file in the given colour: its own colour (the theme's "icon") is swapped for it. Empty when
+    missing."""
     scale = 3  # stays sharp on HiDPI screens
     pixmap = QPixmap(size * scale, size * scale)
     pixmap.fill(Qt.GlobalColor.transparent)
+    try:
+        svg = icon_file(name).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return pixmap
+    svg = re.sub(re.escape(C["icon"]), color, svg, flags=re.IGNORECASE)
     painter = QPainter(pixmap)
     QSvgRenderer(QByteArray(svg.encode())).render(painter)
     painter.end()
@@ -973,7 +991,8 @@ def svg_pixmap(name: str, color: str, size: int) -> QPixmap:
 
 
 def mode_dot(on: bool) -> QIcon:
-    """The small white dot before the active sound mode; an empty one of the same size keeps the other names in line."""
+    """The small dot before the active sound mode (white, black in the light theme); an empty one of the same size
+    keeps the other names in line."""
     scale = 3  # drawn larger, so it stays round at every interface size
     pixmap = QPixmap(px(10) * scale, px(10) * scale)
     pixmap.fill(Qt.GlobalColor.transparent)
@@ -981,16 +1000,16 @@ def mode_dot(on: bool) -> QIcon:
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#ffffff"))
+        painter.setBrush(QColor(C["mode_active"]))
         side = pixmap.width()
         painter.drawEllipse(QRectF(side * 0.2, side * 0.2, side * 0.6, side * 0.6))
         painter.end()
     return QIcon(pixmap)
 
 
-def svg_icon(name: str, color: str = COLORS["icon"], size: int = 0, checked: str = "") -> QIcon:
+def svg_icon(name: str, color: str = "", size: int = 0, checked: str = "") -> QIcon:
     size = size or px(24)
-    icon = QIcon(svg_pixmap(name, color, size))
+    icon = QIcon(svg_pixmap(name, color or C["icon"], size))
     if checked:
         icon.addPixmap(svg_pixmap(name, checked, size), QIcon.Mode.Normal, QIcon.State.On)
     return icon
@@ -1097,10 +1116,13 @@ def fill_mode_menu(menu: QMenu, state: State, with_groups: bool = False):
 class RemoteWindow(QWidget):
     address_requested = Signal()
     size_changed = Signal(int)  # a new interface size in percent, to be saved
+    theme_changed = Signal(str)  # "dark" or "light", chosen with the theme button, to be saved
 
-    def __init__(self, state: State):
+    def __init__(self, state: State, theme: str = ""):
         super().__init__()
         self.state = state
+        self.theme_choice = theme  # "" follows the desktop
+        set_theme(theme == "dark" if theme else dark_theme())
         self.zone_id = 1
         self.pending_volume: int | None = None
         self.more_menu: QMenu | None = None
@@ -1109,7 +1131,7 @@ class RemoteWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setWindowTitle(TITLE)
         self._update_icon()
-        QGuiApplication.styleHints().colorSchemeChanged.connect(self._update_icon)
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self._on_desktop_theme)
 
         self.volume_timer = QTimer(self, singleShot=True, interval=VOLUME_SEND_MS)
         self.volume_timer.timeout.connect(self._flush_volume)
@@ -1157,7 +1179,7 @@ class RemoteWindow(QWidget):
         button.clicked.connect(lambda: on_click())
         return button
 
-    def _icon_button(self, parent, icon, cx, cy, size, on_click, tip="", color=COLORS["icon"]) -> QToolButton:
+    def _icon_button(self, parent, icon, cx, cy, size, on_click, tip="", color="") -> QToolButton:
         button = QToolButton(parent)
         button.setGeometry(px(cx - size // 2), px(cy - size // 2), px(size), px(size))
         button.setIcon(svg_icon(icon, color))
@@ -1173,20 +1195,21 @@ class RemoteWindow(QWidget):
         self.page_buttons = []
         for index, (icon, cx, tip) in enumerate((("home", 37, "Home"), ("grid", 104, "Zones and sources"))):
             self.page_buttons.append(
-                self._icon_button(nav, icon, cx, 22, 44, lambda i=index: self.show_page(i), tip, "#ffffff"))
-        self.speaker_button = self._icon_button(nav, "speaker", 173, 22, 44, self.open_volume, "Volume", "#ffffff")
+                self._icon_button(nav, icon, cx, 22, 44, lambda i=index: self.show_page(i), tip, C["nav_icon"]))
+        self.speaker_button = self._icon_button(nav, "speaker", 173, 22, 44, self.open_volume, "Volume",
+                                                C["nav_icon"])
         line = QWidget(nav, objectName="separator")
         line.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         line.setGeometry(px(223), px(11), px(1), px(22))
         self.nav_shortcuts: dict[str, QToolButton] = {}
         for icon, cx, code in (("disc", 273, "BD"), ("cable", 340, "SAT/CBL"), ("game", 409, "GAME1")):
             self.nav_shortcuts[code] = self._icon_button(
-                nav, icon, cx, 22, 44, lambda c=code: self.state.set_source(self.zone_id, c), "", "#ffffff")
+                nav, icon, cx, 22, 44, lambda c=code: self.state.set_source(self.zone_id, c), "", C["nav_icon"])
         self.source_label = QLabel(nav)
         self.source_label.setGeometry(px(440), 0, px(180), px(NAV_H))
         self.source_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.nav_more = self._icon_button(nav, "more", 656, 22, 44, lambda: self._popup_more(self.nav_more),
-                                          "More", "#ffffff")
+                                          "More", C["nav_icon"])
 
     def _build_main_page(self):
         page = self.main_page
@@ -1270,7 +1293,7 @@ class RemoteWindow(QWidget):
         button = self._button(self.inputs_page, f"  {label}", 16 + (index % 4) * 152,
                               top + (index // 4) * 52, 140, 44, on_click)
         button.setObjectName("tile")
-        button.setIcon(svg_icon(icon, checked="#ffffff"))
+        button.setIcon(svg_icon(icon, checked=C["on_accent"]))
         button.setIconSize(qsize(22))
         button.show()
         return button
@@ -1321,6 +1344,28 @@ class RemoteWindow(QWidget):
         if percent == round(_scale * 100):
             return
         set_size(percent)
+        self._build_again()
+        self.size_changed.emit(percent)
+
+    def toggle_theme(self):
+        """The theme button: the other theme, at once, remembered between starts."""
+        self.theme_choice = "light" if _dark else "dark"
+        self._use_theme(self.theme_choice == "dark")
+        self.theme_changed.emit(self.theme_choice)
+
+    def _on_desktop_theme(self, *_):
+        """Without a choice of the theme button the window follows the desktop."""
+        if not self.theme_choice and dark_theme() != _dark:
+            self._use_theme(not _dark)
+
+    def _use_theme(self, dark: bool):
+        set_theme(dark)
+        self._update_icon()
+        self._build_again()
+
+    def _build_again(self):
+        """Build every part of the window again (new size or theme); it keeps its place, page, zone and open size
+        flyout."""
         page = self.pages.currentIndex()
         reopen = self.size_flyout.isVisible()
         self.close_volume()
@@ -1335,7 +1380,6 @@ class RemoteWindow(QWidget):
         self.show_page(page)
         if reopen:
             self.open_size()
-        self.size_changed.emit(percent)
 
     def open_volume(self):
         """The speaker icon opens the flyout, or closes it when it is already open."""
@@ -1398,6 +1442,8 @@ class RemoteWindow(QWidget):
         bar = self.bar = QWidget(self, objectName="bar")
         bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         bar.setGeometry(0, px(WINDOW_H - BAR_H), px(WINDOW_W), px(BAR_H))
+        self.theme_button = self._icon_button(bar, "theme", 270, 24, 44, self.toggle_theme,
+                                              "Light theme" if _dark else "Dark theme")
         self.size_button = self._icon_button(bar, "size", 332, 24, 44, self.open_size, "Interface size")
         self._icon_button(bar, "receiver", 394, 24, 44, self.state.receiver.reconnect, "Reconnect to the receiver")
         self.zone_menu_button = self._icon_button(bar, "tower", 462, 24, 44, self._popup_zones, "Zone")
@@ -1576,7 +1622,7 @@ class RemoteWindow(QWidget):
             active = item.text() == state.mode_label
             item.setData(Qt.ItemDataRole.UserRole, active)
             # Only the active line has its own colour and the dot; the others follow the style (grey, hover, disabled).
-            item.setData(Qt.ItemDataRole.ForegroundRole, QColor("#ffffff") if active else None)
+            item.setData(Qt.ItemDataRole.ForegroundRole, QColor(C["mode_active"]) if active else None)
             item.setIcon(mode_dot(active))
             if active and (rebuilt or item.text() != lit_before):  # only then: it never fights the user's scrolling
                 self.mode_list.scrollToItem(item)
@@ -1601,9 +1647,9 @@ class RemoteWindow(QWidget):
     def quit(self):
         self._leave(QApplication.quit)
 
-    def _update_icon(self, *_):
-        """The app icon of the current theme, dark or light."""
-        self.setWindowIcon(app_icon(icon_path("icon", dark_theme())))
+    def _update_icon(self):
+        """The app icon of the window's theme, dark or light."""
+        self.setWindowIcon(app_icon(icon_path("icon", _dark)))
 
     def bring_forward(self):
         """Show the window in front, whether it was hidden in the tray, minimised or behind other windows."""
@@ -1826,8 +1872,9 @@ class App(QObject):
         self.state = State(self.receiver, self)
         self.state.device_info.connect(self._remember_device)
         set_size(valid_size(self.config.get("size")))
-        self.window = RemoteWindow(self.state)
+        self.window = RemoteWindow(self.state, valid_theme(self.config.get("theme")))
         self.window.size_changed.connect(self.store_size)
+        self.window.theme_changed.connect(self.store_theme)
         self.window.saver = PositionSaver(self.config.get("window"), self.store_position, self)
         self.tray = Tray(self.state, self.window, self.ask_address, self)
         self.window.more_menu = self.tray.menu
@@ -1886,6 +1933,10 @@ class App(QObject):
 
     def store_size(self, percent: int):
         self.config["size"] = percent
+        save_config(self.config)
+
+    def store_theme(self, theme: str):
+        self.config["theme"] = theme
         save_config(self.config)
 
     def ask_address(self):
