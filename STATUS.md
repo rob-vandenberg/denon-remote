@@ -1,6 +1,8 @@
 # Status of Denon Remote
 
-Version 0.0.26.
+Version 1.0.34.
 
-The tray remote works on Linux (X11 and KDE Wayland) and is installed with `install.sh`. It now lives in this project
-as `denon_remote.py`, with its icons in `art/`. It runs on PySide6 and makes its own KWin rule on KDE Wayland. It has a "Start at login" setting in the tray menu. It is built into a `.deb` and an `.rpm` (`packaging/`). Next: Windows 10 and 11.
+The tray remote works on Linux (X11 and Wayland) and on Windows 10 and 11, in a dark and a light theme. It is
+published on GitHub, with `.deb`, `.rpm` and Windows setup packages on the releases page. F1 and About… in the tray
+menu open the About box, whose Check for update finds, downloads, checks and installs a newer version; the app also
+looks for one daily by itself.

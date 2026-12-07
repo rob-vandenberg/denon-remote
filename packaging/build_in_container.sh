@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # --- Version ------------------------------------------------------------
-# build_in_container.sh 0.0.33
+# build_in_container.sh 1.0.34
 # --- Version history ----------------------------------------------------
+# v1.0.34: LICENSE goes into the program folder: the About box shows it
 # v0.0.33: The icon folders art/icons-dark and art/icons-light go into the program folder
 # v0.0.32: The four icons the app uses (app and tray, dark and light) go into the program folder
 # v0.0.27: Only the two icons the app uses go into the program folder, not the whole art folder
@@ -41,6 +42,7 @@ cd /work
     --include-data-dir=art/icons-dark=art/icons-dark \
     --include-data-dir=art/icons-light=art/icons-light \
     --include-data-files=pyproject.toml=pyproject.toml \
+    --include-data-files=LICENSE=LICENSE \
     --output-dir=/out \
     --output-filename=denon-remote \
     denon_remote.py

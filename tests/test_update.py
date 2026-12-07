@@ -1,0 +1,210 @@
+"""The About box and the update: F1 and the tray open the About box; the newest fitting release is offered; a
+download is kept only when GitHub's fingerprint matches; nothing is ever written outside a temporary folder.
+
+Run from the project folder:  python3 -u tests/test_update.py
+"""
+import hashlib
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
+os.environ["APPDATA"] = os.environ["XDG_CONFIG_HOME"]  # Windows keeps the settings here; never the real ones
+sys.path.insert(0, ".")
+from PySide6.QtCore import QEventLoop, QStandardPaths, Qt, QTimer, QUrl  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+import denon_remote as o  # noqa: E402
+
+# --- Version ------------------------------------------------------------
+__version__ = "test_update.py 1.0.34"
+
+# --- Version history ----------------------------------------------------
+# v1.0.34: Initial: the About box (F1, the tray), the choice of the release, the download and its fingerprint
+
+app = QApplication([])
+fails = []
+DOWNLOADS = tempfile.mkdtemp()
+
+
+class Paths:
+    """QStandardPaths with the Downloads folder in a temporary folder: a test never writes in the real one."""
+    StandardLocation = QStandardPaths.StandardLocation
+
+    @staticmethod
+    def writableLocation(location):
+        return DOWNLOADS if location == QStandardPaths.StandardLocation.DownloadLocation \
+            else QStandardPaths.writableLocation(location)
+
+
+o.QStandardPaths = Paths
+
+
+def spin(ms=50):
+    loop = QEventLoop()
+    QTimer.singleShot(ms, loop.quit)
+    loop.exec()
+
+
+def until(condition, ms=3000):
+    end = time.time() + ms / 1000
+    while time.time() < end:
+        if condition():
+            return True
+        spin(20)
+    return False
+
+
+def check(name, ok):
+    print(("ok   " if ok else "FAIL ") + name)
+    if not ok:
+        fails.append(name)
+
+
+def asset(name, digest="sha256:" + "a" * 64, size=10):
+    return {"name": name, "browser_download_url": f"https://github.com/x/{name}", "size": size, "digest": digest}
+
+
+def release(tag, *names, draft=False, prerelease=False):
+    return {"tag_name": tag, "draft": draft, "prerelease": prerelease,
+            "html_url": f"{o.REPOSITORY_PAGE}/releases/tag/{tag}", "assets": [asset(n) for n in names]}
+
+
+# --- the choice of the release ------------------------------------------------------
+RELEASES = [release("1.0.40", "denon-remote_1.0.40_amd64.deb", draft=True),
+            release("1.0.39", "denon-remote_1.0.39_amd64.deb", prerelease=True),
+            release("1.0.38", "denon-remote_1.0.38_x86_64.rpm"),
+            release("1.0.37", "denon-remote_1.0.37_amd64.deb", "denon-remote_1.0.37_x64_setup.exe"),
+            release("1.0.9", "denon-remote_1.0.9_amd64.deb"),
+            release("not-a-version", "denon-remote_9.9.9_amd64.deb")]
+running = (1, 0, 34)
+offer = o.newest_update(RELEASES, "deb", running)
+check("newest release with the .deb; drafts and pre-releases left out",
+      offer and offer["version"] == (1, 0, 37) and offer["name"] == "denon-remote_1.0.37_amd64.deb"
+      and offer["page"].endswith("/releases/tag/1.0.37") and offer["sha256"] == "a" * 64)
+check("the .rpm install gets the .rpm", o.newest_update(RELEASES, "rpm", running)["version"] == (1, 0, 38))
+check("the Windows setup gets the setup", o.newest_update(RELEASES, "setup", running)["name"].endswith("_x64_setup.exe"))
+check("compared number by number: 1.0.9 is below 1.0.34", o.newest_update(RELEASES[4:], "deb", running) is None)
+check("a skipped version is left out", o.newest_update(RELEASES, "deb", running, (1, 0, 37)) is None)
+check("and every version below it", o.newest_update(RELEASES, "rpm", running, (1, 0, 39)) is None)
+check("no install kind, no update", o.newest_update(RELEASES, "", running) is None)
+check("a file without GitHub's fingerprint is never offered",
+      o.newest_update([{"tag_name": "2.0.0", "assets": [asset("denon-remote_2.0.0_amd64.deb", digest="")]}],
+                      "deb", running) is None)
+check("a file name with a folder in it is never offered",
+      o.newest_update([{"tag_name": "2.0.0", "assets": [asset("../denon-remote_2.0.0_amd64.deb")]}], "deb", running)
+      is None)
+check("versions read as x.y.z only", [o.version_numbers(v) for v in ("1.0.34", "v1.0.34", "1.0", None)]
+      == [(1, 0, 34), None, None, None])
+check("run from the source: not installed by an installer", o.install_kind() == "")
+
+# --- the updater's answers ------------------------------------------------------------
+config, saved = {}, []
+updater = o.Updater(config, lambda: saved.append(dict(config)), kind="")
+updater.check(True)
+check("a copy not installed from a package says so", updater.state == "not_installed"
+      and "not installed from a package" in updater.message)
+
+updater = o.Updater(config, lambda: saved.append(dict(config)), kind="deb")
+offers = []
+updater.offered.connect(offers.append)
+updater.answer([release("99.0.0", "denon-remote_99.0.0_amd64.deb")], True)
+check("an update found by hand is offered", updater.state == "available" and offers == [True]
+      and updater.message == f"Denon Remote 99.0.0 is available. You have version {o.project_version()}."
+      and isinstance(config.get("update_checked"), float) and saved)
+updater.skip()
+check("Skip this update remembers the version", config.get("update_skipped") == "99.0.0" and updater.state == "idle")
+updater.answer([release("99.0.0", "denon-remote_99.0.0_amd64.deb")], False)
+check("the automatic check leaves the skipped version out", updater.state == "idle" and updater.offer is None)
+updater.answer([release("99.0.0", "denon-remote_99.0.0_amd64.deb")], True)
+check("by hand it is offered all the same", updater.state == "available")
+updater.put_aside()
+updater.answer([], True)
+check("up to date", updater.state == "current" and updater.message.startswith("You have the newest version"))
+config["update_checked"] = time.time()
+check("the automatic check waits a day", not updater._due())
+config["update_checked"] = time.time() - o.CHECK_EVERY_S - 1
+check("after a day it is due", updater._due())
+
+# --- the download and GitHub's fingerprint ---------------------------------------------
+source = Path(tempfile.mkdtemp()) / "denon-remote_99.0.0_amd64.deb"
+source.write_bytes(b"package" * 1000)
+right = hashlib.sha256(source.read_bytes()).hexdigest()
+
+
+def offer_file(sha256):
+    updater.offer = {"version": (99, 0, 0), "page": "", "name": source.name, "url": QUrl.fromLocalFile(str(source))
+                     .toString(), "size": source.stat().st_size, "sha256": sha256}
+    updater._set("available", updater._available_text())
+
+
+offer_file("b" * 64)
+updater.download()
+until(lambda: updater.state != "downloading")
+check("a file that does not match the fingerprint is thrown away",
+      updater.state == "available" and "does not match GitHub's fingerprint" in updater.problem
+      and os.listdir(DOWNLOADS) == [])
+offer_file(right)
+updater.download()
+until(lambda: updater.state != "downloading")
+kept = Path(DOWNLOADS) / source.name
+check("a matching file is kept in the Downloads folder", updater.state == "downloaded" and kept.exists()
+      and os.listdir(DOWNLOADS) == [source.name] and updater.progress == 1.0)
+kept.write_bytes(b"changed")
+updater.install()
+check("a file changed after the check is never installed", updater.state == "available"
+      and "has changed since it was checked" in updater.problem)
+kept.unlink()
+
+window = o.UpdateWindow(updater)
+offer_file(right)
+window.show_state()
+check("the offer: Download, Skip this update and Cancel", window.download_button.isVisibleTo(window)
+      and window.skip_button.isVisibleTo(window) and window.close_button.text() == "Cancel"
+      and not window.install_button.isVisibleTo(window) and window.windowTitle() == "Update available")
+updater._set("installed", "done")
+window.show_state()
+check("after the install: Restart (Linux; on Windows the setup restarts it) and Close",
+      window.restart_button.isVisibleTo(window) != o.WINDOWS
+      and window.close_button.text() == "Close" and window.windowTitle() == "Denon Remote was updated")
+updater._set("idle")
+
+# --- the About box --------------------------------------------------------------------
+a = o.App("127.0.0.1", 1, True)
+win = a.window
+win.activateWindow()
+until(lambda: win.isActiveWindow(), 1000)
+QTest.keyClick(win, Qt.Key.Key_F1)
+about = a.about
+check("F1 opens the About box", about is not None and about.isVisible() and about.windowTitle() == "About Denon Remote")
+texts = [label.text() for label in about.findChildren(o.QLabel)]
+check("the name and version, the copyright and the link",
+      f"Denon Remote {o.project_version()}" in texts and "Copyright © 2026 Rob Vandenberg" in texts
+      and any(o.REPOSITORY_PAGE in text for text in texts) and not about.icon.pixmap().isNull())
+licence = about.licence.toPlainText()
+check("the licence text, read only", about.licence.isReadOnly() and licence.startswith(
+      f"Denon Remote {o.project_version()}: GNU Affero General Public License, version 3")
+      and "TERMS AND CONDITIONS" in licence)
+win.activateWindow()
+until(lambda: win.isActiveWindow(), 1000)
+QTest.keyClick(win, Qt.Key.Key_F1)
+check("a second F1 brings the same box forward", a.about is about and len(
+      [w for w in QApplication.topLevelWidgets() if isinstance(w, o.AboutBox)]) == 1)
+check("the tray menu has About…", "About…" in [action.text() for action in a.tray.menu.actions()])
+about.check_button.click()
+check("Check for update answers in the box", "not installed from a package" in about.answer.text())
+QTest.keyClick(about, Qt.Key.Key_Escape)
+check("Esc closes it and its place is saved", not about.isVisible() and isinstance(a.config.get("about"), str)
+      and json.loads(o.CONFIG_PATH.read_text()).get("about") == a.config["about"])
+before = o._dark
+win.theme_button.click()
+check("the About box follows the theme", o._dark != before
+      and (o.DARK if o._dark else o.LIGHT)["window"] in about.styleSheet())
+
+print("FAILED" if fails else "ALL PASSED", fails)
+os._exit(1 if fails else 0)

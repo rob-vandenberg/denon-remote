@@ -6,21 +6,25 @@ Inputs, their names, zones and the volume limit come from the receiver itself.
 """
 import argparse
 import getpass
+import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from PySide6.QtCore import (QByteArray, QCoreApplication, QDir, QEvent, QEventLoop, QLockFile, QObject, QPoint,
-                          QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, ClassInfo, Signal, Slot)
-from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QIcon, QPainter, QPixmap
+                          QProcess, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, ClassInfo, Signal, Slot)
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence,
+                         QPainter, QPixmap, QShortcut)
 from PySide6.QtNetwork import (QAbstractSocket, QHostAddress, QLocalServer, QLocalSocket, QNetworkAccessManager,
                              QNetworkReply, QNetworkRequest, QTcpSocket, QUdpSocket)
 from PySide6.QtSvg import QSvgRenderer
@@ -30,14 +34,17 @@ if LINUX:  # D-Bus, and KWin behind it, exist on Linux only
     from PySide6.QtDBus import QDBusConnection, QDBusInterface
 if WINDOWS:
     import winreg
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QInputDialog, QLabel, QListWidget, QMenu,
-                             QPushButton, QSlider, QStackedWidget, QStyle,
-                             QStyleOptionSlider, QSystemTrayIcon, QToolButton, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QDialogButtonBox, QHBoxLayout,
+                             QInputDialog, QLabel, QListWidget, QMenu, QPlainTextEdit, QProgressBar, QPushButton,
+                             QSlider, QStackedWidget, QStyle, QStyleOptionSlider, QSystemTrayIcon, QToolButton,
+                             QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 0.0.33"
+__version__ = "denon_remote.py 1.0.34"
 
 # --- Version history ----------------------------------------------------
+# v1.0.34: The About box (F1, and About… in the tray menu) with the licence and Check for update; the app finds,
+#          downloads, checks and installs a newer version from GitHub, and looks for one daily by itself
 # v0.0.33: A dark and a light theme: a button in the bottom bar switches them, the choice is remembered (without one
 #          the window follows the desktop); the icons are SVG files in art/icons-dark/ and art/icons-light/
 # v0.0.32: The window and tray icons follow the dark or light theme: art/denon-remote-icon-dark.svg and -light.svg
@@ -1117,6 +1124,8 @@ class RemoteWindow(QWidget):
     address_requested = Signal()
     size_changed = Signal(int)  # a new interface size in percent, to be saved
     theme_changed = Signal(str)  # "dark" or "light", chosen with the theme button, to be saved
+    restyled = Signal()  # built again in another theme or size: the other windows follow
+    about_requested = Signal()
 
     def __init__(self, state: State, theme: str = ""):
         super().__init__()
@@ -1141,6 +1150,7 @@ class RemoteWindow(QWidget):
         self.size_timer = QTimer(self, singleShot=True, interval=0)
         self.size_timer.timeout.connect(self._apply_size)
         QGuiApplication.instance().focusWindowChanged.connect(self._on_focus_window)
+        QShortcut(QKeySequence(Qt.Key.Key_F1), self, self.about_requested.emit)
 
         self._build()
         state.changed.connect(self.refresh)
@@ -1380,6 +1390,7 @@ class RemoteWindow(QWidget):
         self.show_page(page)
         if reopen:
             self.open_size()
+        self.restyled.emit()
 
     def open_volume(self):
         """The speaker icon opens the flyout, or closes it when it is already open."""
@@ -1679,7 +1690,7 @@ class RemoteWindow(QWidget):
 # --- tray ---------------------------------------------------------------------
 
 class Tray(QObject):
-    def __init__(self, state: State, window: RemoteWindow, on_address, parent=None):
+    def __init__(self, state: State, window: RemoteWindow, on_address, on_about=None, parent=None):
         super().__init__(parent)
         self.state, self.window = state, window
         self.look = None
@@ -1711,6 +1722,8 @@ class Tray(QObject):
         self.menu.aboutToShow.connect(self._show_autostart)  # the file may change outside the app (install.sh)
         self._show_autostart()
         self.menu.addAction("Receiver address…", on_address)
+        if on_about:
+            self.menu.addAction("About…", on_about)
         self.menu.addAction("Quit", window.quit)
         self.icon.setContextMenu(self.menu)
 
@@ -1778,6 +1791,642 @@ class Tray(QObject):
         """The tray icon of the current theme, dark or light (on Windows: the taskbar's theme)."""
         self.look = icon_path("tray", dark_theme(tray=True))
         self.icon.setIcon(app_icon(self.look))
+
+
+# --- about box and updates ------------------------------------------------------
+
+REPOSITORY_PAGE = "https://github.com/rob-vandenberg/denon-remote"
+RELEASES_ADDRESS = "https://api.github.com/repos/rob-vandenberg/denon-remote/releases?per_page=100"
+# The file of each install kind in a release, as build.sh names them.
+PACKAGE_ENDINGS = {"deb": "_amd64.deb", "rpm": "_x86_64.rpm", "setup": "_x64_setup.exe"}
+INSTALLED_PROGRAM = "/opt/denon-remote/denon-remote"  # where the .deb and the .rpm put the program
+DPKG_RECORD = Path("/var/lib/dpkg/info/denon-remote.list")
+CHECK_EVERY_S = 24 * 60 * 60  # the automatic check: daily (the owner, Q7)
+FIRST_CHECK_MS = 10_000       # the first automatic check, after the start
+HOUR_MS = 60 * 60 * 1000      # and after that it looks every hour whether a day has passed
+NETWORK_WAIT_MS = 30_000
+LARGEST_ANSWER = 4 * 1024 * 1024
+LOOK_AGAIN_MS = 1000          # how often a found update looks whether the remote window is on screen
+ABOUT_SIZE = (560, 440)       # the About box's first size at 100%
+UPDATE_TEXT_W = 420           # the width of the update window's text at 100%
+OFFERED = ("available", "downloading", "downloaded", "installing", "installed")
+# After the update: wait until this copy has ended (at most two minutes), then start the new version; a copy started
+# earlier would only bring this one forward.
+RESTART_SCRIPT = ('i=0; while kill -0 "$1" 2>/dev/null; do i=$((i+1)); [ "$i" -gt 600 ] && exit 0; sleep 0.2; done; '
+                  'exec "$2"')
+
+
+def version_numbers(text) -> tuple | None:
+    """x.y.z as three numbers, compared number by number; None for anything else."""
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", text.strip()) if isinstance(text, str) else None
+    return tuple(int(part) for part in match.groups()) if match else None
+
+
+def version_text(numbers: tuple) -> str:
+    return ".".join(str(number) for number in numbers)
+
+
+def release_file(asset) -> dict | None:
+    """A downloadable file of a release: its name, address, size and GitHub's SHA-256 fingerprint; None when any is
+    missing or odd."""
+    if not isinstance(asset, dict):
+        return None
+    name, url, size, digest = (asset.get(key) for key in ("name", "browser_download_url", "size", "digest"))
+    if not isinstance(name, str) or not name or "/" in name or "\\" in name or name.startswith("."):
+        return None
+    if not isinstance(url, str) or not url.startswith("https://") or not isinstance(size, int) or size <= 0:
+        return None
+    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        return None
+    return {"name": name, "url": url, "size": size, "sha256": digest[len("sha256:"):]}
+
+
+def newest_update(releases, kind: str, running: tuple, skipped: tuple | None = None) -> dict | None:
+    """The newest release above the running version that carries the file of this install kind; drafts,
+    pre-releases and the skipped version are left out."""
+    ending = PACKAGE_ENDINGS.get(kind)
+    best = None
+    if not ending or not isinstance(releases, list):
+        return None
+    for release in releases:
+        if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+            continue
+        version = version_numbers(release.get("tag_name"))
+        # A skipped version, and every version below it, is passed over.
+        if version is None or version <= running or (skipped and version <= skipped) \
+                or (best and version <= best["version"]):
+            continue
+        file = next((found for found in map(release_file, release.get("assets") or [])
+                     if found and found["name"].endswith(ending)), None)
+        if file:
+            page = release.get("html_url")
+            page = page if isinstance(page, str) and page.startswith(REPOSITORY_PAGE + "/releases/") else ""
+            best = {"version": version, "page": page, **file}
+    return best
+
+
+def install_kind() -> str:
+    """How this copy was installed: "deb", "rpm", "setup" (Windows), or "" when not by an installer."""
+    if "__compiled__" not in globals():
+        return ""  # run from the source or installed by install.sh
+    program = Path(QCoreApplication.applicationFilePath()).resolve()
+    if WINDOWS:
+        return "setup" if (program.parent / "unins000.exe").exists() else ""
+    if str(program) != INSTALLED_PROGRAM:
+        return ""
+    if DPKG_RECORD.exists():
+        return "deb"
+    try:
+        query = subprocess.run(["rpm", "-q", "--quiet", APP_ID], capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return "rpm" if query.returncode == 0 else ""
+
+
+def install_command(kind: str, path: str) -> list[str]:
+    """The system's own package tool, started through pkexec, which asks for the password itself."""
+    pkexec = shutil.which("pkexec")
+    tools = {"deb": [("apt-get", ["install", "-y", path])],
+             "rpm": [("dnf", ["install", "-y", path]), ("zypper", ["--non-interactive", "install", path]),
+                     ("rpm", ["-U", path])]}
+    for tool, arguments in tools.get(kind, []):
+        found = shutil.which(tool)
+        if pkexec and found:
+            return [pkexec, found, *arguments]
+    return []
+
+
+def fingerprint(path: str) -> str:
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as handle:
+            for block in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(block)
+    except OSError:
+        return ""
+    return digest.hexdigest()
+
+
+def licence_text() -> str:
+    """The licence of LICENSE, each paragraph on one line so it wraps with the window."""
+    try:
+        text = (Path(__file__).resolve().parent / "LICENSE").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        text = ""
+    paragraphs = [" ".join(line.strip() for line in block.splitlines() if line.strip())
+                  for block in re.split(r"\n\s*\n", text)]
+    return (f"Denon Remote {project_version()}: GNU Affero General Public License, version 3\n\n"
+            + "\n\n".join(paragraph for paragraph in paragraphs if paragraph))
+
+
+def dialog_style() -> str:
+    """The style of the About box and the update window, in the current theme and interface size."""
+    return f"""
+#dialog {{ background: {C["window"]}; }}
+#dialog QLabel {{ color: {C["text"]}; background: transparent; font-size: {px(14)}px; }}
+#dialog #name {{ font-size: {px(18)}px; font-weight: 700; }}
+#dialog QPlainTextEdit {{ background: {C["tile"]}; color: {C["text"]}; border: 1px solid {C["border"]};
+                          font-size: {px(13)}px; }}
+#dialog QPushButton {{ background: {C["tile"]}; color: {C["text"]}; border: 1px solid {C["border"]};
+                       font-size: {px(14)}px; padding: {px(5)}px {px(16)}px; min-width: {px(70)}px; }}
+#dialog QPushButton:hover {{ background: {C["tile_hover"]}; }}
+#dialog QPushButton:pressed {{ background: {C["tile_pressed"]}; }}
+#dialog QPushButton:default {{ border: 1px solid {C["accent_light"]}; }}
+#dialog QPushButton:disabled {{ background: {C["tile_disabled"]}; color: {C["text_disabled"]}; }}
+#dialog QProgressBar {{ background: {C["tile"]}; border: 1px solid {C["border"]}; height: {px(14)}px;
+                        color: transparent; }}
+#dialog QProgressBar::chunk {{ background: {C["accent_light"]}; }}
+"""
+
+
+def link(address: str, text: str) -> str:
+    return f'<a href="{address}" style="color: {C["accent_light"]};">{text}</a>'
+
+
+def spacing(layout):
+    """12 pixels around, 24 above the buttons (the spacing of the chrono programs)."""
+    layout.setContentsMargins(px(12), px(12), px(12), px(12))
+    layout.setSpacing(px(12))
+
+
+class Updater(QObject):
+    """Finds a newer version on GitHub, downloads it, checks its fingerprint and installs it."""
+    state_changed = Signal()
+    progress_changed = Signal()
+    offered = Signal(bool)    # an update was found; True when asked for by hand
+    quit_requested = Signal()  # the app must close: Restart, or the Windows setup takes over
+
+    def __init__(self, config: dict, save, kind: str | None = None, parent=None):
+        super().__init__(parent)
+        self.config, self.save = config, save
+        self.kind = install_kind() if kind is None else kind
+        self.state, self.message, self.problem = "idle", "", ""
+        self.offer: dict | None = None
+        self.by_hand = False
+        self.reply: QNetworkReply | None = None
+        self.part = None
+        self.hasher = None
+        self.broken = False
+        self.progress = 0.0
+        self.downloaded_path = ""
+        self.process: QProcess | None = None
+        self.restart_after_quit = False
+        self.network = QNetworkAccessManager(self)
+        self.hourly = QTimer(self, interval=HOUR_MS)
+        self.hourly.timeout.connect(lambda: self.check(False))
+        QCoreApplication.instance().aboutToQuit.connect(self._after_quit)
+
+    def _store(self):
+        """Saved where possible: a full disk or a read-only settings folder never stops the update."""
+        try:
+            self.save()
+        except OSError as error:
+            print(f"Could not save the settings: {error}", file=sys.stderr)
+
+    def start_automatic_checks(self):
+        QTimer.singleShot(FIRST_CHECK_MS, self, lambda: self.check(False))
+        self.hourly.start()
+
+    def new_version(self) -> str:
+        return version_text(self.offer["version"]) if self.offer else ""
+
+    def download_folder(self) -> str:
+        return QDir.toNativeSeparators(str(Path(self.downloaded_path).parent)) if self.downloaded_path else ""
+
+    def _available_text(self) -> str:
+        return f"Denon Remote {self.new_version()} is available. You have version {project_version()}."
+
+    def _downloaded_text(self) -> str:
+        return f"The update to Denon Remote {self.new_version()} was downloaded and checked: it is complete and unchanged."
+
+    def _set(self, state: str, message: str = "", problem: str = ""):
+        self.state, self.message, self.problem = state, message, problem
+        self.state_changed.emit()
+
+    def _request(self, address: str) -> QNetworkRequest:
+        request = QNetworkRequest(QUrl(address))
+        # Nothing about the person: the program's name and version only.
+        request.setHeader(QNetworkRequest.KnownHeaders.UserAgentHeader, f"Denon-Remote/{project_version()}")
+        request.setRawHeader(b"Accept", b"application/vnd.github+json")
+        request.setTransferTimeout(NETWORK_WAIT_MS)
+        return request
+
+    def _due(self) -> bool:
+        last = self.config.get("update_checked")
+        if isinstance(last, bool) or not isinstance(last, (int, float)):
+            return True
+        passed = time.time() - last
+        return passed >= CHECK_EVERY_S or passed < 0  # a clock set back never stops the check
+
+    def check(self, by_hand: bool):
+        if self.state == "checking":
+            if by_hand and not self.by_hand:  # an automatic check runs: its answer is shown as one by hand
+                self.by_hand = True
+                self._set("checking", "Looking for a newer version…")
+            return
+        if self.state in OFFERED:
+            if by_hand:  # an update found earlier waits: it comes forward again
+                self.offered.emit(True)
+            return
+        if not self.kind:
+            if by_hand:
+                self._set("not_installed", "This copy of Denon Remote was not installed from a package, so it cannot "
+                                           f"update itself. It is version {project_version()}.")
+            return
+        if not by_hand and not self._due():
+            return
+        self.by_hand = by_hand
+        self._set("checking", "Looking for a newer version…" if by_hand else "")
+        reply = self.reply = self.network.get(self._request(RELEASES_ADDRESS))
+        reply.finished.connect(lambda: self._answered(reply))
+
+    def _answered(self, reply: QNetworkReply):
+        reply.deleteLater()
+        asked = self.by_hand
+        body = bytes(reply.read(LARGEST_ANSWER + 1))
+        status = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute) or 0
+        try:
+            releases = json.loads(body)
+        except ValueError:
+            releases = None
+        if reply.error() != QNetworkReply.NetworkError.NoError or len(body) > LARGEST_ANSWER \
+                or not isinstance(releases, list):
+            # An automatic check says nothing and is tried again later.
+            if status >= 400:
+                why = f"GitHub did not answer the question (error {status}). Try again later."
+            elif status:
+                why = "GitHub could not be reached: the answer was not GitHub's. Try again later."
+            else:
+                why = "GitHub could not be reached. Is this computer connected to the internet?"
+            self._set("unreachable" if asked else "idle", why if asked else "")
+            return
+        self.answer(releases, asked)
+
+    def answer(self, releases, by_hand: bool):
+        self.config["update_checked"] = time.time()
+        self._store()
+        running = version_numbers(project_version()) or (0, 0, 0)
+        # A skipped version is only kept from the automatic check.
+        skipped = None if by_hand else version_numbers(self.config.get("update_skipped"))
+        self.offer = newest_update(releases, self.kind, running, skipped)
+        if self.offer:
+            self._set("available", self._available_text())
+            self.offered.emit(by_hand)
+        elif by_hand:
+            self._set("current", f"You have the newest version, {project_version()}.")
+        else:
+            self._set("idle")
+
+    def skip(self):
+        if self.offer:
+            self.config["update_skipped"] = self.new_version()
+            self._store()
+        self.put_aside()
+
+    def put_aside(self):
+        if self.state in ("installing", "installed"):
+            return
+        self.stop_download()
+        self.offer = None
+        self._set("idle")
+
+    def download(self):
+        if not self.offer or self.state not in ("available", "downloaded"):
+            return
+        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation) or QDir.homePath()
+        self.downloaded_path = str(Path(folder) / self.offer["name"])
+        try:
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            self.part = open(self.downloaded_path + ".part", "wb")
+        except OSError:
+            self.downloaded_path = ""
+            self._set("available", self.message, f"The update could not be saved in "
+                      f"{QDir.toNativeSeparators(folder)}. Choose Download to try again.")
+            return
+        self.hasher = hashlib.sha256()
+        self.broken = False
+        self.progress = 0.0
+        self.progress_changed.emit()
+        self._set("downloading", f"Downloading Denon Remote {self.new_version()}…")
+        reply = self.reply = self.network.get(self._request(self.offer["url"]))
+        reply.readyRead.connect(lambda: self._chunk(reply))
+        reply.finished.connect(lambda: self._finish_download(reply))
+
+    def _chunk(self, reply: QNetworkReply):
+        if not self.offer or self.part is None or self.broken:
+            return  # put aside (Cancel) while the download ran
+        data = bytes(reply.readAll())
+        try:
+            if self.part.tell() + len(data) > self.offer["size"]:
+                raise OSError("larger than GitHub said")
+            self.part.write(data)
+            self.part.flush()  # a full disk shows here, not only at the end
+        except OSError:
+            self.broken = True
+            reply.abort()
+            return
+        self.hasher.update(data)
+        self.progress = self.part.tell() / self.offer["size"]
+        self.progress_changed.emit()
+
+    def stop_download(self):
+        if self.reply is not None and self.state == "downloading":
+            self.reply.abort()
+
+    def _finish_download(self, reply: QNetworkReply):
+        reply.deleteLater()
+        if self.part is None:
+            return
+        part_path = self.part.name
+        size = self.part.tell()
+        try:
+            self.part.close()
+        except OSError:
+            self.broken = True
+        self.part = None
+        if not self.offer:
+            Path(part_path).unlink(missing_ok=True)
+            return
+        stopped = reply.error() == QNetworkReply.NetworkError.OperationCanceledError and not self.broken
+        complete = reply.error() == QNetworkReply.NetworkError.NoError and not self.broken \
+            and size == self.offer["size"]
+        offered = self._available_text()
+        if not complete:
+            Path(part_path).unlink(missing_ok=True)
+            self.downloaded_path = ""
+            if stopped:
+                problem = "The download was stopped. Nothing was installed."
+            elif self.broken:
+                problem = ("The download did not complete: the update could not be written, so check the free space "
+                           "in your Downloads folder. Nothing was installed. Choose Download to try again.")
+            else:
+                problem = "The download did not complete. Nothing was installed. Choose Download to try again."
+            self._set("available", offered, problem)
+            return
+        if self.hasher.hexdigest() != self.offer["sha256"]:
+            Path(part_path).unlink(missing_ok=True)
+            self.downloaded_path = ""
+            self._set("available", offered, "The downloaded file does not match GitHub's fingerprint, so it was not "
+                                             "kept and nothing was installed. Choose Download to try again.")
+            return
+        try:
+            os.replace(part_path, self.downloaded_path)
+        except OSError:
+            Path(part_path).unlink(missing_ok=True)
+            self.downloaded_path = ""
+            self._set("available", offered,
+                      "The update could not be saved. Nothing was installed. Choose Download to try again.")
+            return
+        self.progress = 1.0
+        self.progress_changed.emit()
+        self._set("downloaded", self._downloaded_text())
+
+    def install(self):
+        if self.state != "downloaded" or not self.offer:
+            return
+        if fingerprint(self.downloaded_path) != self.offer["sha256"]:  # still exactly the file that was checked
+            self._set("available", self._available_text(), "The update has changed since it was checked, so it was "
+                                                           "not installed. Choose Download to download it again.")
+            return
+        if WINDOWS:
+            # The setup starts through Windows, which asks for an administrator where needed; then the app closes,
+            # and the setup starts the new version.
+            try:
+                os.startfile(self.downloaded_path)
+            except OSError:
+                self._set("downloaded", self.message,
+                          "The setup could not be started. It is still in its folder; choose Install to try again.")
+                return
+            self._set("installing", f"Closing Denon Remote so the setup of {self.new_version()} can install it…")
+            self.quit_requested.emit()
+            return
+        command = install_command(self.kind, self.downloaded_path)
+        if not command:
+            self._set("downloaded", self.message, "This system's software installer could not be found. The update is "
+                                                  "still in its folder; choose Install to try again.")
+            return
+        process = self.process = QProcess(self)
+        process.finished.connect(lambda code, status: self._installed(
+            status == QProcess.ExitStatus.NormalExit and code == 0, code, bytes(process.readAllStandardError())))
+        process.errorOccurred.connect(lambda error: error == QProcess.ProcessError.FailedToStart
+                                      and self._installed(False, -1, b""))
+        self._set("installing", "Installing the update… your system may ask for its password.")
+        process.start(command[0], command[1:])
+
+    def _installed(self, succeeded: bool, code: int, errors: bytes):
+        if self.state != "installing":
+            return
+        if not succeeded:
+            # 126: the password dialog was closed. A cancelled password is a normal event: Install can be tried again.
+            lines = [line.strip() for line in errors.decode("utf-8", "replace").splitlines() if line.strip()]
+            details = "" if code == 126 or not lines else lines[-1]
+            text = (f"The update was not installed: {details}. It is still in its folder; choose Install to try again."
+                    if details else
+                    "The update was not installed. It is still in its folder; choose Install to try again.")
+            self._set("downloaded", self._downloaded_text(), text)
+            return
+        self._set("installed", f"Denon Remote was updated to {self.new_version()}. Restart it to use the new version.")
+
+    def restart(self):
+        self.restart_after_quit = True
+        self.quit_requested.emit()
+
+    def _after_quit(self):
+        if self.restart_after_quit and not WINDOWS:
+            subprocess.Popen(["/bin/sh", "-c", RESTART_SCRIPT, "denon-remote-restart", str(os.getpid()),
+                              INSTALLED_PROGRAM], start_new_session=True)
+
+
+class UpdateWindow(QWidget):
+    """Update available: the version, the release notes, Download, Skip this update and Cancel; then the download,
+    Install, and Restart or Close."""
+
+    def __init__(self, updater: Updater, parent: QWidget | None = None):
+        super().__init__(parent, Qt.WindowType.Dialog)
+        self.updater = updater
+        self.setObjectName("dialog")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.message, self.notes, self.folder, self.problem = QLabel(), QLabel(), QLabel(), QLabel()
+        for label in (self.message, self.problem):
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setWordWrap(True)
+        for label in (self.notes, self.folder):
+            label.setTextFormat(Qt.TextFormat.RichText)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
+                                          | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+            label.linkActivated.connect(lambda address: QDesktopServices.openUrl(
+                QUrl(address) if address.startswith("https://") else QUrl.fromLocalFile(address)))
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 1000)
+        self.buttons = QDialogButtonBox()
+        self.skip_button = self.buttons.addButton("Skip this update", QDialogButtonBox.ButtonRole.ResetRole)
+        self.download_button = self.buttons.addButton("Download", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.stop_button = self.buttons.addButton("Stop", QDialogButtonBox.ButtonRole.ActionRole)
+        self.install_button = self.buttons.addButton("Install", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.restart_button = self.buttons.addButton("Restart", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.close_button = self.buttons.addButton("Cancel", QDialogButtonBox.ButtonRole.RejectRole)
+        self.skip_button.clicked.connect(self._skip)
+        self.download_button.clicked.connect(updater.download)
+        self.stop_button.clicked.connect(updater.stop_download)
+        self.install_button.clicked.connect(updater.install)
+        self.restart_button.clicked.connect(updater.restart)
+        self.close_button.clicked.connect(self.close)
+        layout = QVBoxLayout(self)
+        for part in (self.message, self.notes, self.folder, self.progress, self.problem):
+            layout.addWidget(part)
+        layout.addSpacing(px(12))
+        layout.addWidget(self.buttons)
+        updater.state_changed.connect(self.show_state)
+        updater.progress_changed.connect(lambda: self.progress.setValue(int(updater.progress * 1000)))
+        self.restyle()
+
+    def restyle(self):
+        self.setStyleSheet(dialog_style())
+        spacing(self.layout())
+        for label in (self.message, self.problem):
+            label.setFixedWidth(px(UPDATE_TEXT_W))
+        self.show_state()
+
+    def show_quietly(self):
+        """Shown without taking the keyboard from someone who is typing."""
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.show()
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
+
+    def _skip(self):
+        self.updater.skip()
+        self.hide()
+
+    def show_state(self):
+        updater, state = self.updater, self.updater.state
+        if state not in OFFERED:
+            self.hide()
+            return
+        version = updater.new_version()
+        self.setWindowTitle("Denon Remote was updated" if state == "installed" else
+                            "Update downloaded" if state in ("downloaded", "installing") else "Update available")
+        self.message.setText(updater.message)
+        page = updater.offer["page"] if updater.offer else ""
+        self.notes.setText(link(page, f"What is new in Denon Remote {version} (on GitHub)") if page else "")
+        self.notes.setVisible(bool(page) and state in ("available", "downloading"))
+        folder = updater.download_folder()
+        self.folder.setText(link(folder, f"Saved in {folder}") if folder else "")
+        self.folder.setVisible(bool(folder) and state in ("downloaded", "installing"))
+        self.progress.setVisible(state == "downloading")
+        self.problem.setText(updater.problem)
+        self.problem.setVisible(bool(updater.problem))
+        self.skip_button.setVisible(state == "available")
+        self.download_button.setVisible(state == "available")
+        self.stop_button.setVisible(state == "downloading")
+        self.install_button.setVisible(state in ("downloaded", "installing"))
+        self.install_button.setEnabled(state == "downloaded")
+        self.restart_button.setVisible(state == "installed" and not WINDOWS)
+        # Cancel before the download is done, Close after; nothing to close while the system installs.
+        cancel = state in ("available", "downloading")
+        self.close_button.setText("Cancel" if cancel else "Close")
+        self.close_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogCancelButton if cancel
+                                                            else QStyle.StandardPixmap.SP_DialogCloseButton))
+        self.close_button.setEnabled(state != "installing")
+        first = {"available": self.download_button, "downloaded": self.install_button,
+                 "installed": self.restart_button}.get(state)
+        for button in (self.download_button, self.install_button, self.restart_button):
+            button.setDefault(button is first)
+            button.setAutoDefault(button is first)
+        if first is not None and self.isActiveWindow():
+            first.setFocus()
+        self.layout().activate()
+        self.setFixedSize(self.sizeHint())
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.close()
+            return
+        super().keyPressEvent(event)
+
+    def closeEvent(self, event):
+        state = self.updater.state
+        if state == "installing":
+            event.ignore()  # the system's installer is at work
+            return
+        if state != "installed":  # after the install the new version runs at the next start
+            self.updater.put_aside()
+        super().closeEvent(event)
+
+
+class AboutBox(QWidget):
+    """The icon, the name and version, the copyright, the repository link, the licence, Check for update and Close."""
+
+    def __init__(self, updater: Updater, config: dict, save, parent: QWidget | None = None):
+        super().__init__(parent, Qt.WindowType.Window)
+        self.updater, self.config, self.save = updater, config, save
+        self.setObjectName("dialog")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setWindowTitle("About Denon Remote")
+        self.icon = QLabel()
+        name = QLabel(f"Denon Remote {project_version()}".strip(), objectName="name")
+        copyright_line = QLabel("Copyright © 2026 Rob Vandenberg")
+        self.page = QLabel()
+        self.page.setTextFormat(Qt.TextFormat.RichText)
+        self.page.setOpenExternalLinks(True)
+        words = QVBoxLayout()
+        for part in (name, copyright_line, self.page):
+            words.addWidget(part)
+        top = QHBoxLayout()
+        top.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
+        top.addLayout(words, 1)
+        self.licence = QPlainTextEdit(licence_text())
+        self.licence.setReadOnly(True)
+        self.check_button = QPushButton("Check for update")
+        self.check_button.clicked.connect(lambda: updater.check(True))  # always checks
+        self.answer = QLabel()
+        self.answer.setTextFormat(Qt.TextFormat.PlainText)
+        self.answer.setWordWrap(True)
+        close = QPushButton("Close")
+        close.clicked.connect(self.close)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.check_button)
+        buttons.addWidget(self.answer, 1)
+        buttons.addWidget(close)
+        layout = QVBoxLayout(self)
+        layout.addLayout(top)
+        layout.addWidget(self.licence, 1)
+        layout.addSpacing(px(12))
+        layout.addLayout(buttons)
+        updater.state_changed.connect(self.show_answer)
+        self.restyle()
+        self.resize(px(ABOUT_SIZE[0]), px(ABOUT_SIZE[1]))
+        stored = self.config.get("about")
+        self.placed = isinstance(stored, str) and self.restoreGeometry(QByteArray.fromBase64(stored.encode()))
+        self.show_answer()
+
+    def restyle(self):
+        """The theme and interface size of the moment."""
+        self.setStyleSheet(dialog_style())
+        spacing(self.layout())
+        self.icon.setPixmap(app_icon(icon_path("icon", _dark)).pixmap(px(64), px(64)))
+        self.page.setText(link(REPOSITORY_PAGE, REPOSITORY_PAGE))
+        self.setWindowIcon(app_icon(icon_path("icon", _dark)))
+
+    def show_answer(self):
+        state = self.updater.state
+        self.check_button.setEnabled(state != "checking")
+        # A found update is offered in its own window; the box shows the other answers itself.
+        own = state in ("checking", "current", "unreachable", "not_installed")
+        self.answer.setText(self.updater.message if own else "")
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.close()
+            return
+        super().keyPressEvent(event)
+
+    def closeEvent(self, event):
+        self.config["about"] = bytes(self.saveGeometry().toBase64()).decode()
+        try:
+            self.save()
+        except OSError as error:  # the box closes all the same
+            print(f"Could not save the settings: {error}", file=sys.stderr)
+        super().closeEvent(event)
 
 
 # --- app ----------------------------------------------------------------------
@@ -1876,9 +2525,18 @@ class App(QObject):
         self.window.size_changed.connect(self.store_size)
         self.window.theme_changed.connect(self.store_theme)
         self.window.saver = PositionSaver(self.config.get("window"), self.store_position, self)
-        self.tray = Tray(self.state, self.window, self.ask_address, self)
+        self.tray = Tray(self.state, self.window, self.ask_address, self.show_about, self)
         self.window.more_menu = self.tray.menu
         self.window.address_requested.connect(self.ask_address)
+        self.window.about_requested.connect(self.show_about)
+        self.window.restyled.connect(self._restyle)
+        self.about: AboutBox | None = None
+        self.update_window: UpdateWindow | None = None
+        self.update_waiting = False
+        self.updater = Updater(self.config, lambda: save_config(self.config), parent=self)
+        self.updater.offered.connect(self.offer_update)
+        self.updater.quit_requested.connect(self.window.quit)
+        self.updater.start_automatic_checks()
 
         # Keep looking while offline, so a new DHCP address is picked up by itself.
         self.discovery = Discovery(self)
@@ -1938,6 +2596,56 @@ class App(QObject):
     def store_theme(self, theme: str):
         self.config["theme"] = theme
         save_config(self.config)
+
+    def show_about(self):
+        """The About box: one at a time, brought forward when it is open already."""
+        if self.about is None:
+            self.about = AboutBox(self.updater, self.config, lambda: save_config(self.config))
+            if not self.about.placed:  # the first time: centred on the remote window, or on the screen
+                frame = self.window.frameGeometry() if self.window.isVisible() else \
+                    QGuiApplication.primaryScreen().availableGeometry()
+                self.about.move(frame.center() - self.about.rect().center())
+        self.about.show()
+        self.about.raise_()
+        self.about.activateWindow()
+
+    def offer_update(self, by_hand: bool):
+        if self.update_window is None:
+            self.update_window = UpdateWindow(self.updater)
+        if by_hand:  # asked for in the About box: the About box closes and the update comes forward
+            if self.about is not None:
+                self.about.close()
+            self.update_waiting = False
+            self._centre(self.update_window)
+            self.update_window.show()
+            self.update_window.raise_()
+            self.update_window.activateWindow()
+            return
+        if not self.update_window.isVisible():
+            self.update_waiting = True
+            self._offer_waiting_update()
+
+    def _offer_waiting_update(self):
+        """A found update waits until the remote window is on screen, and never takes the keyboard."""
+        if not self.update_waiting or self.updater.state != "available":
+            self.update_waiting = False
+            return
+        if not self.window.isVisible() or self.window.isMinimized() or QApplication.activeModalWidget():
+            QTimer.singleShot(LOOK_AGAIN_MS, self, self._offer_waiting_update)
+            return
+        self.update_waiting = False
+        self._centre(self.update_window)
+        self.update_window.show_quietly()
+
+    def _centre(self, window: QWidget):
+        frame = self.window.frameGeometry() if self.window.isVisible() else \
+            QGuiApplication.primaryScreen().availableGeometry()
+        window.move(frame.center() - QPoint(window.sizeHint().width() // 2, window.sizeHint().height() // 2))
+
+    def _restyle(self):
+        for window in (self.about, self.update_window):
+            if window is not None:
+                window.restyle()
 
     def ask_address(self):
         host, ok = QInputDialog.getText(self.window, TITLE, "Receiver IP address or hostname:",

@@ -26,7 +26,7 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
 1. Left click shows or hides the remote. Middle click toggles mute. Right click opens the quick menu.
 2. The tooltip carries the state (input, volume, mute); the icon shows when the receiver is muted.
 3. The quick menu holds: Show remote, Power, Mute, the inputs, Sound mode (the receiver's list and the mode groups),
-   Quick Select 1–4, Display dimmer, Start at login, Receiver address…, Quit.
+   Quick Select 1–4, Display dimmer, Start at login, Receiver address…, About…, Quit.
 4. The tray shows `art/denon-remote-tray-dark.svg` in a dark theme and `art/denon-remote-tray-light.svg` in a light
    one (on Windows the theme of the taskbar), and changes when the theme does.
 
@@ -84,3 +84,36 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
 5. The icons inside the window are SVG files the owner can edit: `art/icons-dark/` and `art/icons-light/` hold every
    icon once for each theme, under the same name. The app recolours an icon (on, dimmed) by swapping the file's own
    colour, which is the theme's icon colour.
+
+## 7. The About box
+
+1. F1 in the remote window, and About… in the tray menu, open the About box; a second time brings the open box
+   forward. It is copied from Chrono IP Scanner's About box.
+2. It shows the app icon, "Denon Remote" with its version, "Copyright © 2026 Rob Vandenberg", the link
+   `https://github.com/rob-vandenberg/denon-remote`, the full AGPL-3.0 licence (from `LICENSE`) in a read-only
+   scrolling box, and the buttons **Check for update** and **Close**.
+3. It can be resized; the first time it is centred on the remote window, after that it opens where it was left. Esc
+   closes it. It follows the theme and the interface size.
+
+## 8. Updates
+
+Exactly as Chrono IP Scanner's updates (the owner, 7 December 2026), with a daily automatic check and no setting.
+
+1. The automatic check runs 10 seconds after the start when a day has passed since the last check that GitHub
+   answered, and then looks every hour. A failed automatic check says nothing and is tried again later.
+2. **Check for update** in the About box always checks, and shows its answers there: looking, up to date, GitHub
+   could not be reached, and not installed with an installer.
+3. The app knows how it was installed: `.deb`, `.rpm`, or the Windows setup. It offers the newest GitHub release
+   above its own version, compared number by number, that carries the file for that install
+   (`_amd64.deb`, `_x86_64.rpm`, `_x64_setup.exe`); drafts and pre-releases are left out. A copy not installed by an
+   installer is never updated this way, and says so.
+4. The **Update available** window names the available and the installed version, links to the release notes, and
+   has **Download** (the default), **Skip this update** and **Cancel**. A skipped version is not offered again by the
+   automatic check. An update found by the automatic check waits until the remote window is on screen, and never
+   takes the keyboard.
+5. The download goes to the Downloads folder, shows its progress and can be stopped. It is checked against GitHub's
+   SHA-256 fingerprint; a file that does not match is never kept or installed.
+6. Linux: **Install** runs the system's own package tool through `pkexec`, which asks for the password itself; then
+   **Restart** (closes the app and starts the new version) and **Close** (closes only the window). Windows: the app
+   closes, and the setup installs and starts the new version.
+7. The requests to GitHub carry only the program's name and version.

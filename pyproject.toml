@@ -1,5 +1,5 @@
 [project]
 name = "denon-remote"
-version = "0.0.33"
+version = "1.0.34"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]

@@ -123,3 +123,12 @@ of the interface size icon (`theme.svg`, drawn by the owner) switches the window
 window is built again as after a size change. The choice is saved as `"theme"` in `config.json`; without it the
 window follows the desktop. The tray keeps following the desktop. The packages, the Windows setup and `install.sh`
 carry both folders.
+
+## 2026-12-07, 1.0.34: GitHub, About box and updates
+
+The project is on GitHub (`rob-vandenberg/denon-remote`), with a README in Chrono IP Scanner's style and pictures of
+both themes in `images/readme/`. F1 and About… in the tray menu open an About box copied from Chrono IP Scanner's:
+icon, name and version, copyright, repository link, the licence, Check for update and Close. The update works as
+Chrono IP Scanner's (GitHub releases, the install kind's file, SHA-256 fingerprint, Download, Skip, Install,
+Restart), with a daily automatic check. On Linux the install runs the package tool through `pkexec`, because PySide6
+cannot send PackageKit's 64-bit argument. `LICENSE` goes into every program folder. Tests: `tests/test_update.py`.
