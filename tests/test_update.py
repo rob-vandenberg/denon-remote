@@ -22,9 +22,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import denon_remote as o  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_update.py 1.0.34"
+__version__ = "test_update.py 1.0.35"
 
 # --- Version history ----------------------------------------------------
+# v1.0.35: The package names use hyphens
 # v1.0.34: Initial: the About box (F1, the tray), the choice of the release, the download and its fingerprint
 
 app = QApplication([])
@@ -76,28 +77,28 @@ def release(tag, *names, draft=False, prerelease=False):
 
 
 # --- the choice of the release ------------------------------------------------------
-RELEASES = [release("1.0.40", "denon-remote_1.0.40_amd64.deb", draft=True),
-            release("1.0.39", "denon-remote_1.0.39_amd64.deb", prerelease=True),
-            release("1.0.38", "denon-remote_1.0.38_x86_64.rpm"),
-            release("1.0.37", "denon-remote_1.0.37_amd64.deb", "denon-remote_1.0.37_x64_setup.exe"),
-            release("1.0.9", "denon-remote_1.0.9_amd64.deb"),
-            release("not-a-version", "denon-remote_9.9.9_amd64.deb")]
+RELEASES = [release("1.0.40", "denon-remote-1.0.40-amd64.deb", draft=True),
+            release("1.0.39", "denon-remote-1.0.39-amd64.deb", prerelease=True),
+            release("1.0.38", "denon-remote-1.0.38-x86_64.rpm"),
+            release("1.0.37", "denon-remote-1.0.37-amd64.deb", "denon-remote-1.0.37-x64-setup.exe"),
+            release("1.0.9", "denon-remote-1.0.9-amd64.deb"),
+            release("not-a-version", "denon-remote-9.9.9-amd64.deb")]
 running = (1, 0, 34)
 offer = o.newest_update(RELEASES, "deb", running)
 check("newest release with the .deb; drafts and pre-releases left out",
-      offer and offer["version"] == (1, 0, 37) and offer["name"] == "denon-remote_1.0.37_amd64.deb"
+      offer and offer["version"] == (1, 0, 37) and offer["name"] == "denon-remote-1.0.37-amd64.deb"
       and offer["page"].endswith("/releases/tag/1.0.37") and offer["sha256"] == "a" * 64)
 check("the .rpm install gets the .rpm", o.newest_update(RELEASES, "rpm", running)["version"] == (1, 0, 38))
-check("the Windows setup gets the setup", o.newest_update(RELEASES, "setup", running)["name"].endswith("_x64_setup.exe"))
+check("the Windows setup gets the setup", o.newest_update(RELEASES, "setup", running)["name"].endswith("-x64-setup.exe"))
 check("compared number by number: 1.0.9 is below 1.0.34", o.newest_update(RELEASES[4:], "deb", running) is None)
 check("a skipped version is left out", o.newest_update(RELEASES, "deb", running, (1, 0, 37)) is None)
 check("and every version below it", o.newest_update(RELEASES, "rpm", running, (1, 0, 39)) is None)
 check("no install kind, no update", o.newest_update(RELEASES, "", running) is None)
 check("a file without GitHub's fingerprint is never offered",
-      o.newest_update([{"tag_name": "2.0.0", "assets": [asset("denon-remote_2.0.0_amd64.deb", digest="")]}],
+      o.newest_update([{"tag_name": "2.0.0", "assets": [asset("denon-remote-2.0.0-amd64.deb", digest="")]}],
                       "deb", running) is None)
 check("a file name with a folder in it is never offered",
-      o.newest_update([{"tag_name": "2.0.0", "assets": [asset("../denon-remote_2.0.0_amd64.deb")]}], "deb", running)
+      o.newest_update([{"tag_name": "2.0.0", "assets": [asset("../denon-remote-2.0.0-amd64.deb")]}], "deb", running)
       is None)
 check("versions read as x.y.z only", [o.version_numbers(v) for v in ("1.0.34", "v1.0.34", "1.0", None)]
       == [(1, 0, 34), None, None, None])
@@ -113,15 +114,15 @@ check("a copy not installed from a package says so", updater.state == "not_insta
 updater = o.Updater(config, lambda: saved.append(dict(config)), kind="deb")
 offers = []
 updater.offered.connect(offers.append)
-updater.answer([release("99.0.0", "denon-remote_99.0.0_amd64.deb")], True)
+updater.answer([release("99.0.0", "denon-remote-99.0.0-amd64.deb")], True)
 check("an update found by hand is offered", updater.state == "available" and offers == [True]
       and updater.message == f"Denon Remote 99.0.0 is available. You have version {o.project_version()}."
       and isinstance(config.get("update_checked"), float) and saved)
 updater.skip()
 check("Skip this update remembers the version", config.get("update_skipped") == "99.0.0" and updater.state == "idle")
-updater.answer([release("99.0.0", "denon-remote_99.0.0_amd64.deb")], False)
+updater.answer([release("99.0.0", "denon-remote-99.0.0-amd64.deb")], False)
 check("the automatic check leaves the skipped version out", updater.state == "idle" and updater.offer is None)
-updater.answer([release("99.0.0", "denon-remote_99.0.0_amd64.deb")], True)
+updater.answer([release("99.0.0", "denon-remote-99.0.0-amd64.deb")], True)
 check("by hand it is offered all the same", updater.state == "available")
 updater.put_aside()
 updater.answer([], True)
@@ -132,7 +133,7 @@ config["update_checked"] = time.time() - o.CHECK_EVERY_S - 1
 check("after a day it is due", updater._due())
 
 # --- the download and GitHub's fingerprint ---------------------------------------------
-source = Path(tempfile.mkdtemp()) / "denon-remote_99.0.0_amd64.deb"
+source = Path(tempfile.mkdtemp()) / "denon-remote-99.0.0-amd64.deb"
 source.write_bytes(b"package" * 1000)
 right = hashlib.sha256(source.read_bytes()).hexdigest()
 

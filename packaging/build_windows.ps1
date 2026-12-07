@@ -1,12 +1,13 @@
 # --- Version ------------------------------------------------------------
-# build_windows.ps1 1.0.34
+# build_windows.ps1 1.0.35
 # --- Version history ----------------------------------------------------
+# v1.0.35: The setup's name uses hyphens
 # v1.0.34: LICENSE goes into the program folder: the About box shows it
 # v0.0.33: The icon folders art\icons-dark and art\icons-light go into the program folder
 # v0.0.32: The four icons the app uses (app and tray, dark and light) go into the program folder
 # v0.0.30: Initial: the Windows program folder and setup of Denon Remote
 #
-# Builds dist\denon-remote_<version>_x64_setup.exe on Windows: Nuitka makes the program folder (its own Python and Qt,
+# Builds dist\denon-remote-<version>-x64-setup.exe on Windows: Nuitka makes the program folder (its own Python and Qt,
 # so nothing else needs to be installed), Inno Setup 6 makes the setup with a Start menu entry and an uninstaller.
 # Run from any folder:  powershell -NoProfile -ExecutionPolicy Bypass -File packaging\build_windows.ps1
 # Needs Python 3.14 (the py launcher) and Inno Setup 6.
@@ -79,4 +80,4 @@ if (-not $Iscc) { throw "Inno Setup 6 (ISCC.exe) was not found" }
 & $Iscc /Q "/DVersion=$Version" "/DSource=$Build\denon-remote.dist" "/DIcon=$Icon" "/O$Root\dist" `
     "$Root\packaging\denon-remote.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
-Write-Host "Built: $Root\dist\denon-remote_${Version}_x64_setup.exe"
+Write-Host "Built: $Root\dist\denon-remote-${Version}-x64-setup.exe"

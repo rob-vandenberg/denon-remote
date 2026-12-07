@@ -40,9 +40,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
                              QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.34"
+__version__ = "denon_remote.py 1.0.35"
 
 # --- Version history ----------------------------------------------------
+# v1.0.35: The update looks for the package names with hyphens (denon-remote-<version>-amd64.deb)
 # v1.0.34: The About box (F1, and About… in the tray menu) with the licence and Check for update; the app finds,
 #          downloads, checks and installs a newer version from GitHub, and looks for one daily by itself
 # v0.0.33: A dark and a light theme: a button in the bottom bar switches them, the choice is remembered (without one
@@ -1798,7 +1799,7 @@ class Tray(QObject):
 REPOSITORY_PAGE = "https://github.com/rob-vandenberg/denon-remote"
 RELEASES_ADDRESS = "https://api.github.com/repos/rob-vandenberg/denon-remote/releases?per_page=100"
 # The file of each install kind in a release, as build.sh names them.
-PACKAGE_ENDINGS = {"deb": "_amd64.deb", "rpm": "_x86_64.rpm", "setup": "_x64_setup.exe"}
+PACKAGE_ENDINGS = {"deb": "-amd64.deb", "rpm": "-x86_64.rpm", "setup": "-x64-setup.exe"}
 INSTALLED_PROGRAM = "/opt/denon-remote/denon-remote"  # where the .deb and the .rpm put the program
 DPKG_RECORD = Path("/var/lib/dpkg/info/denon-remote.list")
 CHECK_EVERY_S = 24 * 60 * 60  # the automatic check: daily (the owner, Q7)

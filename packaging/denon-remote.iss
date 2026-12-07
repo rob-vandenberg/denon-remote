@@ -1,6 +1,7 @@
 ; --- Version ------------------------------------------------------------
-; denon-remote.iss 0.0.30
+; denon-remote.iss 1.0.35
 ; --- Version history ----------------------------------------------------
+; v1.0.35: The setup's name uses hyphens: denon-remote-<version>-x64-setup.exe
 ; v0.0.30: Initial: the Windows setup of Denon Remote (Inno Setup 6), made by packaging\build_windows.ps1
 ;
 ; packaging\build_windows.ps1 passes Version (from pyproject.toml), Source (the program folder Nuitka made) and Icon
@@ -26,7 +27,7 @@ DefaultDirName={autopf}\Denon Remote
 DefaultGroupName=Denon Remote
 DisableProgramGroupPage=yes
 LicenseFile=..\LICENSE
-OutputBaseFilename=denon-remote_{#Version}_x64_setup
+OutputBaseFilename=denon-remote-{#Version}-x64-setup
 SetupIconFile={#Icon}
 UninstallDisplayIcon={app}\denon-remote.exe
 UninstallDisplayName=Denon Remote

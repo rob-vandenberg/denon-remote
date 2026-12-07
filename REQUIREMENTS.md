@@ -74,7 +74,7 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
    on Wayland. The packages carry their own Python and Qt, so the user installs nothing else.
 2. `install.sh` keeps working as the older way to install for the current user, on the system's own Python and
    PySide6.
-3. Windows 10 and Windows 11: a setup made with Inno Setup (`denon-remote_<version>_x64_setup.exe`), with a Start
+3. Windows 10 and Windows 11: a setup made with Inno Setup (`denon-remote-<version>-x64-setup.exe`), with a Start
    menu entry and an uninstaller, for all users or for the person alone; it carries its own Python and Qt.
 4. The icons: `art/denon-remote.svg` is the icon of the Start menu entry that starts the app (and of the Windows
    program and setup). Everywhere inside the app (the window's title bar, taskbar, Alt+Tab) the app shows
@@ -105,7 +105,7 @@ Exactly as Chrono IP Scanner's updates (the owner, 7 December 2026), with a dail
    could not be reached, and not installed with an installer.
 3. The app knows how it was installed: `.deb`, `.rpm`, or the Windows setup. It offers the newest GitHub release
    above its own version, compared number by number, that carries the file for that install
-   (`_amd64.deb`, `_x86_64.rpm`, `_x64_setup.exe`); drafts and pre-releases are left out. A copy not installed by an
+   (`-amd64.deb`, `-x86_64.rpm`, `-x64-setup.exe`); drafts and pre-releases are left out. A copy not installed by an
    installer is never updated this way, and says so.
 4. The **Update available** window names the available and the installed version, links to the release notes, and
    has **Download** (the default), **Skip this update** and **Cancel**. A skipped version is not offered again by the

@@ -46,18 +46,18 @@ Download the package for your system from the
 
 | System | Package |
 |---|---|
-| Debian, Ubuntu, Linux Mint and others | `denon-remote_<version>_amd64.deb` |
-| Fedora, openSUSE and others | `denon-remote_<version>_x86_64.rpm` |
-| Windows 10 and 11 | `denon-remote_<version>_x64_setup.exe` |
+| Debian, Ubuntu, Linux Mint and others | `denon-remote-<version>-amd64.deb` |
+| Fedora, openSUSE and others | `denon-remote-<version>-x86_64.rpm` |
+| Windows 10 and 11 | `denon-remote-<version>-x64-setup.exe` |
 
 Open the package with your software installer, or install it from a terminal, for example:
 
 ```bash
-sudo apt install ./denon-remote_1.0.34_amd64.deb
+sudo apt install ./denon-remote-1.0.35-amd64.deb
 ```
 
 ```bash
-sudo dnf install ./denon-remote_1.0.34_x86_64.rpm
+sudo dnf install ./denon-remote-1.0.35-x86_64.rpm
 ```
 
 On Windows, run the setup; it installs for all users or for you alone, with a Start menu entry and an uninstaller.

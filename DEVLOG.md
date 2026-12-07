@@ -132,3 +132,9 @@ icon, name and version, copyright, repository link, the licence, Check for updat
 Chrono IP Scanner's (GitHub releases, the install kind's file, SHA-256 fingerprint, Download, Skip, Install,
 Restart), with a daily automatic check. On Linux the install runs the package tool through `pkexec`, because PySide6
 cannot send PackageKit's 64-bit argument. `LICENSE` goes into every program folder. Tests: `tests/test_update.py`.
+
+## 2026-12-07, 1.0.35: package names with hyphens
+
+The packages are named as the delivery scripts expect: `denon-remote-<version>-amd64.deb`,
+`denon-remote-<version>-x86_64.rpm` and `denon-remote-<version>-x64-setup.exe`. The update looks for these names; the
+README and the requirements name them.
