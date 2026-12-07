@@ -40,9 +40,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.40"
+__version__ = "denon_remote.py 1.0.41"
 
 # --- Version history ----------------------------------------------------
+# v1.0.41: The About box shows LICENSE as it is; 16 pixels around the icon's row
 # v1.0.40: The receiver address dialog has the About box's look and is readable on Windows
 # v1.0.39: 12 pixels between the About box's icon row and the licence, as in Chrono Vault
 # v1.0.38: The three lines beside the About box icon are exactly as tall as the icon
@@ -1917,15 +1918,11 @@ def fingerprint(path: str) -> str:
 
 
 def licence_text() -> str:
-    """The licence of LICENSE, each paragraph on one line so it wraps with the window."""
+    """The text of LICENSE, exactly as the file holds it: one line per paragraph, so it wraps with the window."""
     try:
-        text = (Path(__file__).resolve().parent / "LICENSE").read_text(encoding="utf-8")
+        return (Path(__file__).resolve().parent / "LICENSE").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
-        text = ""
-    paragraphs = [" ".join(line.strip() for line in block.splitlines() if line.strip())
-                  for block in re.split(r"\n\s*\n", text)]
-    return (f"Denon Remote {project_version()}: GNU Affero General Public License, version 3\n\n"
-            + "\n\n".join(paragraph for paragraph in paragraphs if paragraph))
+        return ""
 
 
 # Chrono IP Scanner's colours (its dark and light palettes), for the About box and the update window.
@@ -2403,9 +2400,9 @@ class AboutBox(QDialog):
             if part is not name:
                 words.addStretch(1)  # the gaps share whatever the icon's height leaves
             words.addWidget(part)
-        top = QHBoxLayout()
-        top.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
-        top.addWidget(self.words, 1, Qt.AlignmentFlag.AlignTop)
+        self.top = QHBoxLayout()
+        self.top.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
+        self.top.addWidget(self.words, 1, Qt.AlignmentFlag.AlignTop)
         self.licence = QPlainTextEdit(licence_text())
         self.licence.setReadOnly(True)
         self.check_button = QPushButton("Check for update")
@@ -2420,7 +2417,7 @@ class AboutBox(QDialog):
         buttons.addWidget(self.answer, 1)
         buttons.addWidget(close)
         layout = QVBoxLayout(self)
-        layout.addLayout(top)
+        layout.addLayout(self.top)
         layout.addWidget(self.licence, 1)
         layout.addSpacing(0)
         self.room = layout.itemAt(layout.count() - 1).spacerItem()
@@ -2442,7 +2439,8 @@ class AboutBox(QDialog):
         else:
             large.setPixelSize(round(large.pixelSize() * 1.3))
         self.name.setFont(large)
-        self.layout().setSpacing(px(12))  # 12 pixels between the icon's row, the licence and the buttons (Chrono Vault)
+        self.top.setSpacing(px(16))  # 16 pixels at 100% between the icon and its lines (the owner)
+        self.layout().setSpacing(px(16))  # and between the icon's row and the licence; the buttons keep 24 above
         spacing(self.layout(), self.room)
         self.page.setText(link(REPOSITORY_PAGE, REPOSITORY_PAGE))
         # The icon is 64 pixels at the interface size, or as tall as the three lines when they need more; the

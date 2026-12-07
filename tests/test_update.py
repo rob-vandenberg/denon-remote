@@ -22,9 +22,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import denon_remote as o  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_update.py 1.0.40"
+__version__ = "test_update.py 1.0.41"
 
 # --- Version history ----------------------------------------------------
+# v1.0.41: Only the text of LICENSE; 16 pixels around the icon's row
 # v1.0.40: The receiver address dialog: its own window in chrono's look, readable
 # v1.0.39: 12 pixels between the icon and the licence
 # v1.0.38: The lines beside the About box icon are as tall as the icon
@@ -193,9 +194,10 @@ check("the name and version, the copyright and the link",
       f"Denon Remote {o.project_version()}" in texts and "Copyright © 2026 Rob Vandenberg" in texts
       and any(o.REPOSITORY_PAGE in text for text in texts) and not about.icon.pixmap().isNull())
 licence = about.licence.toPlainText()
-check("the licence text, read only", about.licence.isReadOnly() and licence.startswith(
-      f"Denon Remote {o.project_version()}: GNU Affero General Public License, version 3")
-      and "TERMS AND CONDITIONS" in licence)
+check("only the text of LICENSE, read only", about.licence.isReadOnly()
+      and licence == Path("LICENSE").read_text(encoding="utf-8")
+      and licence.startswith("GNU AFFERO GENERAL PUBLIC LICENSE\nVersion 3, 19 November 2007"))
+check("LICENSE has no line breaks inside a paragraph", "\nsoftware and other kinds of works" not in licence)
 win.activateWindow()
 until(lambda: win.isActiveWindow(), 1000)
 QTest.keyClick(win, Qt.Key.Key_F1)
@@ -230,12 +232,24 @@ def lines_fit_icon(box):
     return fits
 
 
+def gaps(box):
+    """The room between the icon and its lines, and between the icon's row and the licence, in the window."""
+    def in_box(widget):
+        return widget.geometry().translated(widget.parentWidget().mapTo(box, o.QPoint(0, 0)))
+    icon, words, licence = in_box(box.icon), in_box(box.words), in_box(box.licence)
+    found = words.left() - icon.right() - 1, licence.top() - icon.bottom() - 1
+    if found != (o.px(16), o.px(16)):
+        print(f"     gaps {found}, window {box.width()}x{box.height()}")
+    return found
+
+
 check("the three lines are exactly as tall as the icon at 100%", lines_fit_icon(about))
-check("12 pixels between the icon and the licence",
-      about.licence.geometry().top() - about.icon.geometry().bottom() - 1 == 12)
+check("16 pixels right of the icon and below its row, at 100%", gaps(about) == (16, 16))
 o.set_size(200)
 about.restyle()
-check("and at 200%", lines_fit_icon(about))
+check("and at 200%: the lines fit the icon", lines_fit_icon(about))
+about.resize(o.px(o.ABOUT_SIZE[0]), o.px(o.ABOUT_SIZE[1]))  # the size a box opened at 200% has
+check("32 pixels at 200%", gaps(about) == (32, 32))
 o.set_size(100)
 about.restyle()
 second = o.AboutBox(a.updater, {}, lambda: None)

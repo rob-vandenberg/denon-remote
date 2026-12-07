@@ -1,6 +1,6 @@
 # Status of Denon Remote
 
-Version 1.0.40.
+Version 1.0.41.
 
 The tray remote works on Linux (X11 and Wayland) and on Windows 10 and 11, in a dark and a light theme. It is
 published on GitHub, with `.deb`, `.rpm` and Windows setup packages on the releases page. F1 and About… in the tray

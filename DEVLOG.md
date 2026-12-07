@@ -173,3 +173,11 @@ On Windows the question "Receiver IP address or hostname:" was invisible (the ow
 child of the remote window, whose style sheet made its label white, while Windows drew the dialog light grey. The
 dialog now has no parent and the About box's look (Fusion, Chrono IP Scanner's colours, the system font at the
 interface size); it opens centred over the remote window and blocks the app until answered, as before.
+
+## 2026-12-07, 1.0.41: the About box shows only the licence; 16 pixels around the icon's row
+
+The owner: the licence field held an extra first line ("Denon Remote <version>: GNU Affero General Public License,
+version 3"), and the gaps right of the icon and below its row must be 16 pixels at 100%. `LICENSE` itself now has one
+line per paragraph (no line breaks inside sentences; every word unchanged; the title lines and the sample notice keep
+their own lines), and the About box shows the file exactly as it is, wrapping with the field's width. Both gaps are
+16 pixels at the interface size.
