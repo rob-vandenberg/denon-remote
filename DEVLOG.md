@@ -166,3 +166,10 @@ never uses a style deleted with the first.
 The About box had Fusion's 6 pixels between the icon's row and the licence; Chrono Vault's has 12 (the owner). The
 About box now keeps 12 pixels between its parts at the interface size; the buttons keep their 24 pixels above. The three lines sit in a column held at the icon's height, with
 elastic gaps between them, so a window too small for its interface size never squeezes them.
+
+## 2026-12-07, 1.0.40: the receiver address dialog is readable on Windows
+
+On Windows the question "Receiver IP address or hostname:" was invisible (the owner's screenshots). The dialog was a
+child of the remote window, whose style sheet made its label white, while Windows drew the dialog light grey. The
+dialog now has no parent and the About box's look (Fusion, Chrono IP Scanner's colours, the system font at the
+interface size); it opens centred over the remote window and blocks the app until answered, as before.

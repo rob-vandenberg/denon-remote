@@ -40,9 +40,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.39"
+__version__ = "denon_remote.py 1.0.40"
 
 # --- Version history ----------------------------------------------------
+# v1.0.40: The receiver address dialog has the About box's look and is readable on Windows
 # v1.0.39: 12 pixels between the About box's icon row and the licence, as in Chrono Vault
 # v1.0.38: The three lines beside the About box icon are exactly as tall as the icon
 # v1.0.37: Quit and Restart always end the app, also with the remote window and a dialog open
@@ -2686,10 +2687,24 @@ class App(QObject):
             if window is not None:
                 window.restyle()
 
+    def address_dialog(self) -> QInputDialog:
+        """The question for the receiver's address, in the About box's look. It has no parent: as a child of the
+        remote window it took that window's colours (white text on Windows' light grey dialog)."""
+        dialog = QInputDialog()
+        dialog.setWindowTitle(TITLE)
+        dialog.setWindowIcon(app_icon(icon_path("icon", _dark)))  # without a parent it has no icon of its own
+        dialog.setLabelText("Receiver IP address or hostname:")
+        dialog.setTextValue(self.receiver.host)
+        dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
+        chrono_look(dialog)
+        self._centre(dialog)
+        return dialog
+
     def ask_address(self):
-        host, ok = QInputDialog.getText(self.window, TITLE, "Receiver IP address or hostname:",
-                                        text=self.receiver.host)
-        host = host.strip()
+        dialog = self.address_dialog()
+        ok = dialog.exec() == QDialog.DialogCode.Accepted
+        host = dialog.textValue().strip()
+        dialog.deleteLater()
         if ok and host:
             self.config.pop("mac", None)  # a manual choice replaces the remembered receiver
             self.config.pop("model", None)

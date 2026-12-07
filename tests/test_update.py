@@ -22,9 +22,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import denon_remote as o  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_update.py 1.0.39"
+__version__ = "test_update.py 1.0.40"
 
 # --- Version history ----------------------------------------------------
+# v1.0.40: The receiver address dialog: its own window in chrono's look, readable
 # v1.0.39: 12 pixels between the icon and the licence
 # v1.0.38: The lines beside the About box icon are as tall as the icon
 # v1.0.37: Restart ends the app with exit(), which no window can refuse
@@ -243,6 +244,37 @@ spin(50)
 third = o.AboutBox(a.updater, {}, lambda: None)
 check("a new About box after another was deleted works (each owns its style)", lines_fit_icon(third))
 third.close()
+
+# --- the receiver address dialog: readable, in the About box's look, both themes ---------------------------
+def address_seen():
+    """Opens the address dialog as the tray does, notes what it shows, and cancels it."""
+    seen = {}
+
+    def look():
+        dialog = QApplication.activeModalWidget()
+        if isinstance(dialog, o.QInputDialog):
+            label = dialog.findChild(o.QLabel)
+            seen.update(own=dialog.parent() is None, fusion=dialog.style().name().lower() == "fusion",
+                        window=dialog.palette().color(o.QPalette.ColorRole.Window).name(),
+                        text=label.palette().color(label.foregroundRole()).name(),
+                        question=label.text(), value=dialog.textValue(), icon=not dialog.windowIcon().isNull())
+            dialog.reject()
+    QTimer.singleShot(200, look)
+    a.ask_address()
+    return seen
+
+
+win.show()
+for _ in range(2):
+    seen = address_seen()
+    colours = o.CHRONO_DARK if o._dark else o.CHRONO_LIGHT
+    check(f"the address dialog ({'dark' if o._dark else 'light'}): its own window, Fusion, chrono's colours, "
+          "the question readable, the app's icon", seen.get("own") and seen.get("fusion") and seen.get("window") == colours["Window"]
+          and seen.get("text") == colours["WindowText"] and seen.get("text") != seen.get("window")
+          and seen.get("question") == "Receiver IP address or hostname:" and seen.get("value") == "127.0.0.1"
+          and seen.get("icon"))
+    win.theme_button.click()
+check("Cancel keeps the receiver's address", a.receiver.host == "127.0.0.1")
 
 # --- Restart and Quit end the app, also with the remote window and a dialog open --------------------
 ended = []
