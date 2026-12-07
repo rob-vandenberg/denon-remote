@@ -23,8 +23,8 @@ from pathlib import Path
 
 from PySide6.QtCore import (QByteArray, QCoreApplication, QDir, QEvent, QEventLoop, QLockFile, QObject, QPoint,
                           QProcess, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, ClassInfo, Signal, Slot)
-from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QGuiApplication, QIcon, QKeySequence,
-                         QPainter, QPixmap, QShortcut)
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont, QGuiApplication, QIcon,
+                         QKeySequence, QPainter, QPalette, QPixmap, QShortcut)
 from PySide6.QtNetwork import (QAbstractSocket, QHostAddress, QLocalServer, QLocalSocket, QNetworkAccessManager,
                              QNetworkReply, QNetworkRequest, QTcpSocket, QUdpSocket)
 from PySide6.QtSvg import QSvgRenderer
@@ -34,15 +34,17 @@ if LINUX:  # D-Bus, and KWin behind it, exist on Linux only
     from PySide6.QtDBus import QDBusConnection, QDBusInterface
 if WINDOWS:
     import winreg
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QDialogButtonBox, QHBoxLayout,
-                             QInputDialog, QLabel, QListWidget, QMenu, QPlainTextEdit, QProgressBar, QPushButton,
-                             QSlider, QStackedWidget, QStyle, QStyleOptionSlider, QSystemTrayIcon, QToolButton,
-                             QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QDialog, QDialogButtonBox,
+                             QHBoxLayout, QInputDialog, QLabel, QListWidget, QMenu, QPlainTextEdit, QProgressBar,
+                             QPushButton, QSizePolicy, QSlider, QStackedWidget, QStyle, QStyleFactory,
+                             QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.35"
+__version__ = "denon_remote.py 1.0.36"
 
 # --- Version history ----------------------------------------------------
+# v1.0.36: The About box and the update window look as Chrono IP Scanner's: dialogs in Qt's Fusion style with its
+#          dark and light colours and the system font; no window title gets the app's name added by Qt
 # v1.0.35: The update looks for the package names with hyphens (denon-remote-<version>-amd64.deb)
 # v1.0.34: The About box (F1, and About… in the tray menu) with the licence and Check for update; the app finds,
 #          downloads, checks and installs a newer version from GitHub, and looks for one daily by itself
@@ -1920,34 +1922,57 @@ def licence_text() -> str:
             + "\n\n".join(paragraph for paragraph in paragraphs if paragraph))
 
 
-def dialog_style() -> str:
-    """The style of the About box and the update window, in the current theme and interface size."""
-    return f"""
-#dialog {{ background: {C["window"]}; }}
-#dialog QLabel {{ color: {C["text"]}; background: transparent; font-size: {px(14)}px; }}
-#dialog #name {{ font-size: {px(18)}px; font-weight: 700; }}
-#dialog QPlainTextEdit {{ background: {C["tile"]}; color: {C["text"]}; border: 1px solid {C["border"]};
-                          font-size: {px(13)}px; }}
-#dialog QPushButton {{ background: {C["tile"]}; color: {C["text"]}; border: 1px solid {C["border"]};
-                       font-size: {px(14)}px; padding: {px(5)}px {px(16)}px; min-width: {px(70)}px; }}
-#dialog QPushButton:hover {{ background: {C["tile_hover"]}; }}
-#dialog QPushButton:pressed {{ background: {C["tile_pressed"]}; }}
-#dialog QPushButton:default {{ border: 1px solid {C["accent_light"]}; }}
-#dialog QPushButton:disabled {{ background: {C["tile_disabled"]}; color: {C["text_disabled"]}; }}
-#dialog QProgressBar {{ background: {C["tile"]}; border: 1px solid {C["border"]}; height: {px(14)}px;
-                        color: transparent; }}
-#dialog QProgressBar::chunk {{ background: {C["accent_light"]}; }}
-"""
+# Chrono IP Scanner's colours (its dark and light palettes), for the About box and the update window.
+CHRONO_LIGHT = {"Window": "#eef1f4", "WindowText": "#1b1f24", "Base": "#ffffff", "AlternateBase": "#f5f7f9",
+                "Text": "#1b1f24", "PlaceholderText": "#78828c", "Button": "#e3e8ed", "ButtonText": "#1b1f24",
+                "BrightText": "#ffffff", "Highlight": "#2f72b5", "HighlightedText": "#ffffff", "Link": "#1b5fa5",
+                "LinkVisited": "#6b429c", "ToolTipBase": "#fbfbe6", "ToolTipText": "#1b1f24", "Light": "#ffffff",
+                "Midlight": "#f3f5f7", "Mid": "#b5bdc5", "Dark": "#8e98a2", "Shadow": "#6a737c", "Accent": "#2f72b5"}
+CHRONO_DARK = {"Window": "#2a2e33", "WindowText": "#e6e9ec", "Base": "#1e2226", "AlternateBase": "#25292e",
+               "Text": "#e6e9ec", "PlaceholderText": "#89939d", "Button": "#363b41", "ButtonText": "#e6e9ec",
+               "BrightText": "#ffffff", "Highlight": "#3b7dc0", "HighlightedText": "#ffffff", "Link": "#70aeee",
+               "LinkVisited": "#b294e0", "ToolTipBase": "#3a4047", "ToolTipText": "#e6e9ec", "Light": "#464c53",
+               "Midlight": "#393e44", "Mid": "#22262a", "Dark": "#191c20", "Shadow": "#121417", "Accent": "#3b7dc0"}
+_fusion = None
+
+
+def chrono_palette(dark: bool) -> QPalette:
+    palette = QPalette()
+    for role, color in (CHRONO_DARK if dark else CHRONO_LIGHT).items():
+        palette.setColor(getattr(QPalette.ColorRole, role), QColor(color))
+    for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
+        palette.setColor(QPalette.ColorGroup.Disabled, role, QColor("#737b83" if dark else "#9aa2aa"))
+    return palette
+
+
+def chrono_look(window: QWidget):
+    """Chrono IP Scanner's look on a dialog: Qt's Fusion style, its colours of the current theme, and the system font
+    at the interface size. The remote window keeps its own style."""
+    global _fusion
+    if _fusion is None:
+        _fusion = QStyleFactory.create("Fusion")
+    for widget in (window, *window.findChildren(QWidget)):
+        widget.setStyle(_fusion)  # a style is not passed on to the children
+    window.setPalette(chrono_palette(_dark))
+    font = QFont(QApplication.font())
+    if font.pointSizeF() > 0:
+        font.setPointSizeF(font.pointSizeF() * _scale)
+    else:  # a system font given in pixels
+        font.setPixelSize(max(1, round(font.pixelSize() * _scale)))
+    window.setFont(font)
 
 
 def link(address: str, text: str) -> str:
-    return f'<a href="{address}" style="color: {C["accent_light"]};">{text}</a>'
+    """A link in chrono's link colour of the current theme."""
+    return f'<a href="{address}" style="color: {(CHRONO_DARK if _dark else CHRONO_LIGHT)["Link"]};">{text}</a>'
 
 
-def spacing(layout):
-    """12 pixels around, 24 above the buttons (the spacing of the chrono programs)."""
+def spacing(layout, room):
+    """12 pixels around, 24 above the buttons (the spacing of the chrono programs): room is the spacer before them."""
     layout.setContentsMargins(px(12), px(12), px(12), px(12))
-    layout.setSpacing(px(12))
+    room.changeSize(0, max(0, px(24) - max(layout.spacing(), 0)), QSizePolicy.Policy.Minimum,
+                    QSizePolicy.Policy.Fixed)
+    layout.invalidate()
 
 
 class Updater(QObject):
@@ -2238,15 +2263,13 @@ class Updater(QObject):
                               INSTALLED_PROGRAM], start_new_session=True)
 
 
-class UpdateWindow(QWidget):
+class UpdateWindow(QDialog):
     """Update available: the version, the release notes, Download, Skip this update and Cancel; then the download,
     Install, and Restart or Close."""
 
     def __init__(self, updater: Updater, parent: QWidget | None = None):
-        super().__init__(parent, Qt.WindowType.Dialog)
+        super().__init__(parent)
         self.updater = updater
-        self.setObjectName("dialog")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.message, self.notes, self.folder, self.problem = QLabel(), QLabel(), QLabel(), QLabel()
         for label in (self.message, self.problem):
             label.setTextFormat(Qt.TextFormat.PlainText)
@@ -2271,19 +2294,20 @@ class UpdateWindow(QWidget):
         self.stop_button.clicked.connect(updater.stop_download)
         self.install_button.clicked.connect(updater.install)
         self.restart_button.clicked.connect(updater.restart)
-        self.close_button.clicked.connect(self.close)
+        self.close_button.clicked.connect(self.reject)
         layout = QVBoxLayout(self)
         for part in (self.message, self.notes, self.folder, self.progress, self.problem):
             layout.addWidget(part)
-        layout.addSpacing(px(12))
+        layout.addSpacing(0)
+        self.room = layout.itemAt(layout.count() - 1).spacerItem()
         layout.addWidget(self.buttons)
         updater.state_changed.connect(self.show_state)
         updater.progress_changed.connect(lambda: self.progress.setValue(int(updater.progress * 1000)))
         self.restyle()
 
     def restyle(self):
-        self.setStyleSheet(dialog_style())
-        spacing(self.layout())
+        chrono_look(self)
+        spacing(self.layout(), self.room)
         for label in (self.message, self.problem):
             label.setFixedWidth(px(UPDATE_TEXT_W))
         self.show_state()
@@ -2338,33 +2362,27 @@ class UpdateWindow(QWidget):
         self.layout().activate()
         self.setFixedSize(self.sizeHint())
 
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape:
-            self.close()
-            return
-        super().keyPressEvent(event)
-
-    def closeEvent(self, event):
+    def reject(self):
         state = self.updater.state
         if state == "installing":
-            event.ignore()  # the system's installer is at work
-            return
+            return  # the system's installer is at work
         if state != "installed":  # after the install the new version runs at the next start
             self.updater.put_aside()
-        super().closeEvent(event)
+        super().reject()
 
 
-class AboutBox(QWidget):
+class AboutBox(QDialog):
     """The icon, the name and version, the copyright, the repository link, the licence, Check for update and Close."""
 
     def __init__(self, updater: Updater, config: dict, save, parent: QWidget | None = None):
-        super().__init__(parent, Qt.WindowType.Window)
+        super().__init__(parent)
+        # A window with its own frame buttons, as every resizable window.
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowTitleHint
+                            | Qt.WindowType.WindowMaximizeButtonHint | Qt.WindowType.WindowCloseButtonHint)
         self.updater, self.config, self.save = updater, config, save
-        self.setObjectName("dialog")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setWindowTitle("About Denon Remote")
         self.icon = QLabel()
-        name = QLabel(f"Denon Remote {project_version()}".strip(), objectName="name")
+        self.name = name = QLabel(f"Denon Remote {project_version()}".strip())
         copyright_line = QLabel("Copyright © 2026 Rob Vandenberg")
         self.page = QLabel()
         self.page.setTextFormat(Qt.TextFormat.RichText)
@@ -2383,7 +2401,7 @@ class AboutBox(QWidget):
         self.answer.setTextFormat(Qt.TextFormat.PlainText)
         self.answer.setWordWrap(True)
         close = QPushButton("Close")
-        close.clicked.connect(self.close)
+        close.clicked.connect(self.accept)
         buttons = QHBoxLayout()
         buttons.addWidget(self.check_button)
         buttons.addWidget(self.answer, 1)
@@ -2391,7 +2409,8 @@ class AboutBox(QWidget):
         layout = QVBoxLayout(self)
         layout.addLayout(top)
         layout.addWidget(self.licence, 1)
-        layout.addSpacing(px(12))
+        layout.addSpacing(0)
+        self.room = layout.itemAt(layout.count() - 1).spacerItem()
         layout.addLayout(buttons)
         updater.state_changed.connect(self.show_answer)
         self.restyle()
@@ -2402,8 +2421,15 @@ class AboutBox(QWidget):
 
     def restyle(self):
         """The theme and interface size of the moment."""
-        self.setStyleSheet(dialog_style())
-        spacing(self.layout())
+        chrono_look(self)
+        large = QFont(self.font())
+        large.setBold(True)
+        if large.pointSizeF() > 0:
+            large.setPointSizeF(large.pointSizeF() * 1.3)
+        else:
+            large.setPixelSize(round(large.pixelSize() * 1.3))
+        self.name.setFont(large)
+        spacing(self.layout(), self.room)
         self.icon.setPixmap(app_icon(icon_path("icon", _dark)).pixmap(px(64), px(64)))
         self.page.setText(link(REPOSITORY_PAGE, REPOSITORY_PAGE))
         self.setWindowIcon(app_icon(icon_path("icon", _dark)))
@@ -2415,19 +2441,13 @@ class AboutBox(QWidget):
         own = state in ("checking", "current", "unreachable", "not_installed")
         self.answer.setText(self.updater.message if own else "")
 
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key.Key_Escape:
-            self.close()
-            return
-        super().keyPressEvent(event)
-
-    def closeEvent(self, event):
+    def done(self, result: int):
         self.config["about"] = bytes(self.saveGeometry().toBase64()).decode()
         try:
             self.save()
         except OSError as error:  # the box closes all the same
             print(f"Could not save the settings: {error}", file=sys.stderr)
-        super().closeEvent(event)
+        super().done(result)
 
 
 # --- app ----------------------------------------------------------------------
@@ -2724,7 +2744,6 @@ def main() -> int:
     QApplication.setDesktopFileName(APP_ID)
     application = QApplication(qt_arguments())
     application.setApplicationName(APP_ID)
-    application.setApplicationDisplayName(TITLE)  # the same as the window title, or Qt adds it after the title
     application.setQuitOnLastWindowClosed(False)
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 

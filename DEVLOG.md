@@ -138,3 +138,10 @@ cannot send PackageKit's 64-bit argument. `LICENSE` goes into every program fold
 The packages are named as the delivery scripts expect: `denon-remote-<version>-amd64.deb`,
 `denon-remote-<version>-x86_64.rpm` and `denon-remote-<version>-x64-setup.exe`. The update looks for these names; the
 README and the requirements name them.
+
+## 2026-12-07, 1.0.36: the About box looks as Chrono IP Scanner's
+
+The About box and the update window were hand-styled and did not look like Chrono IP Scanner's (the owner's
+screenshots). They are now dialogs in Qt's Fusion style with Chrono IP Scanner's dark and light colours and the system
+font at the interface size, as Chrono IP Scanner builds them; Check for update is the default button. Qt no longer
+adds "Denon Remote <version>" to window titles: the app sets no display name, as Chrono IP Scanner.

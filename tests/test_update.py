@@ -22,9 +22,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import denon_remote as o  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_update.py 1.0.35"
+__version__ = "test_update.py 1.0.36"
 
 # --- Version history ----------------------------------------------------
+# v1.0.36: The About box in chrono's look: Fusion and chrono's colours
 # v1.0.35: The package names use hyphens
 # v1.0.34: Initial: the About box (F1, the tray), the choice of the release, the download and its fingerprint
 
@@ -204,8 +205,12 @@ check("Esc closes it and its place is saved", not about.isVisible() and isinstan
       and json.loads(o.CONFIG_PATH.read_text()).get("about") == a.config["about"])
 before = o._dark
 win.theme_button.click()
-check("the About box follows the theme", o._dark != before
-      and (o.DARK if o._dark else o.LIGHT)["window"] in about.styleSheet())
+check("the About box follows the theme, in chrono's colours", o._dark != before
+      and about.palette().color(o.QPalette.ColorRole.Window).name()
+      == (o.CHRONO_DARK if o._dark else o.CHRONO_LIGHT)["Window"])
+check("chrono's look: Fusion on every part, the name bold", about.style().name().lower() == "fusion"
+      and about.check_button.style().name().lower() == "fusion" and about.name.font().bold()
+      and about.check_button.autoDefault())
 
 print("FAILED" if fails else "ALL PASSED", fails)
 os._exit(1 if fails else 0)
