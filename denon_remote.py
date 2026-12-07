@@ -5,6 +5,7 @@ Left click: show/hide the remote.  Middle click: mute.  Right click: quick menu.
 Inputs, their names, zones and the volume limit come from the receiver itself.
 """
 import argparse
+import atexit
 import getpass
 import hashlib
 import json
@@ -24,7 +25,7 @@ from pathlib import Path
 from PySide6.QtCore import (QByteArray, QCoreApplication, QDir, QEvent, QEventLoop, QLockFile, QObject, QPoint,
                           QProcess, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, ClassInfo, Signal, Slot)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont, QGuiApplication, QIcon,
-                         QKeySequence, QPainter, QPalette, QPixmap, QShortcut)
+                         QKeySequence, QPainter, QPalette, QPixmap, QShortcut, QTextCursor)
 from PySide6.QtNetwork import (QAbstractSocket, QHostAddress, QLocalServer, QLocalSocket, QNetworkAccessManager,
                              QNetworkReply, QNetworkRequest, QTcpSocket, QUdpSocket)
 from PySide6.QtSvg import QSvgRenderer
@@ -36,13 +37,14 @@ if WINDOWS:
     import winreg
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QDialog, QDialogButtonBox,
                              QHBoxLayout, QInputDialog, QLabel, QListWidget, QMenu, QPlainTextEdit, QProgressBar,
-                             QPushButton, QSizePolicy, QSlider, QStackedWidget, QStyle, QStyleFactory,
+                             QPushButton, QScrollBar, QSizePolicy, QSlider, QStackedWidget, QStyle, QStyleFactory,
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.41"
+__version__ = "denon_remote.py 1.0.42"
 
 # --- Version history ----------------------------------------------------
+# v1.0.42: The About box follows APPLICATION-REQUIREMENTS 6.1 (sizes, fonts, colours, scroll bar, Close default)
 # v1.0.41: The About box shows LICENSE as it is; 16 pixels around the icon's row
 # v1.0.40: The receiver address dialog has the About box's look and is readable on Windows
 # v1.0.39: 12 pixels between the About box's icon row and the licence, as in Chrono Vault
@@ -1817,7 +1819,7 @@ HOUR_MS = 60 * 60 * 1000      # and after that it looks every hour whether a day
 NETWORK_WAIT_MS = 30_000
 LARGEST_ANSWER = 4 * 1024 * 1024
 LOOK_AGAIN_MS = 1000          # how often a found update looks whether the remote window is on screen
-ABOUT_SIZE = (560, 440)       # the About box's first size at 100%
+ABOUT_SIZE = (689, 496)       # the About box's first and smallest size at 100% (APPLICATION-REQUIREMENTS 6.1)
 UPDATE_TEXT_W = 420           # the width of the update window's text at 100%
 OFFERED = ("available", "downloading", "downloaded", "installing", "installed")
 # After the update: wait until this copy has ended (at most two minutes), then start the new version; a copy started
@@ -1945,6 +1947,43 @@ def chrono_palette(dark: bool) -> QPalette:
     for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
         palette.setColor(QPalette.ColorGroup.Disabled, role, QColor("#737b83" if dark else "#9aa2aa"))
     return palette
+
+
+# The About box's mandatory colours (APPLICATION-REQUIREMENTS 6.1), dark and light.
+ABOUT_DARK = {"window": "#2B2D30", "text": "#E8E8E8", "field": "#1F2124", "border": "#222427", "handle": "#707173",
+              "button_top": "#4B4E52", "button_bottom": "#404347", "link": "#5A88B5", "outline": "#212224",
+              "selection": "#3D81C9", "selected": "#FFFFFF"}
+ABOUT_LIGHT = {"window": "#EFEFEF", "text": "#1C1C1C", "field": "#FFFFFF", "border": "#B8B8B8", "handle": "#A4A4A4",
+               "button_top": "#FEFEFE", "button_bottom": "#E4E4E4", "link": "#5E8ABE", "outline": "#AFAFAF",
+               "selection": "#2D6FB8", "selected": "#FFFFFF"}
+_arrows = {}
+
+
+def arrow_file(direction: str, color: str) -> str:
+    """A small arrow for the About box's scroll bar, written once to a temporary folder (a style sheet needs a file)."""
+    key = (direction, color)
+    if key not in _arrows:
+        if not _arrows:
+            folder = tempfile.mkdtemp(prefix="denon-remote-")
+            atexit.register(shutil.rmtree, folder, True)
+            _arrows["folder"] = folder
+        points = "1,7 5,3 9,7" if direction == "up" else "1,3 5,7 9,3"
+        path = Path(_arrows["folder"]) / f"{direction}-{color.lstrip('#')}.svg"
+        path.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><polygon points="{points}" '
+                        f'fill="{color}"/></svg>', encoding="utf-8")
+        _arrows[key] = path.as_posix()
+    return _arrows[key]
+
+
+class LicenceView(QPlainTextEdit):
+    """The licence text: read only; Home and End go to the start and the end of the whole text."""
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Home:
+            self.moveCursor(QTextCursor.MoveOperation.Start)
+        elif event.key() == Qt.Key.Key_End:  # through the cursor: the text is laid out down to its end first
+            self.moveCursor(QTextCursor.MoveOperation.End)
+        else:
+            super().keyPressEvent(event)
 
 
 def chrono_look(window: QWidget):
@@ -2403,22 +2442,37 @@ class AboutBox(QDialog):
         self.top = QHBoxLayout()
         self.top.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
         self.top.addWidget(self.words, 1, Qt.AlignmentFlag.AlignTop)
-        self.licence = QPlainTextEdit(licence_text())
+        self.licence = LicenceView(licence_text())
         self.licence.setReadOnly(True)
+        self.licence.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.licence.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # The scroll bar stands outside the text box, 6 pixels beside it, always shown, and moves with the text.
+        self.scroll = QScrollBar(Qt.Orientation.Vertical)
+        inner = self.licence.verticalScrollBar()
+        inner.rangeChanged.connect(lambda low, high: (self.scroll.setRange(low, high),
+                                                      self.scroll.setPageStep(inner.pageStep())))
+        inner.valueChanged.connect(self.scroll.setValue)
+        self.scroll.valueChanged.connect(inner.setValue)
+        self.field = QHBoxLayout()
+        self.field.addWidget(self.licence, 1)
+        self.field.addWidget(self.scroll)
         self.check_button = QPushButton("Check for update")
         self.check_button.clicked.connect(lambda: updater.check(True))  # always checks
         self.answer = QLabel()
         self.answer.setTextFormat(Qt.TextFormat.PlainText)
         self.answer.setWordWrap(True)
-        close = QPushButton("Close")
+        self.close_button = close = QPushButton("Close")
         close.clicked.connect(self.accept)
-        buttons = QHBoxLayout()
+        self.check_button.setAutoDefault(False)
+        close.setDefault(True)
+        self.buttons = buttons = QHBoxLayout()
         buttons.addWidget(self.check_button)
-        buttons.addWidget(self.answer, 1)
+        buttons.addWidget(self.answer)
+        buttons.addStretch(1)
         buttons.addWidget(close)
         layout = QVBoxLayout(self)
         layout.addLayout(self.top)
-        layout.addWidget(self.licence, 1)
+        layout.addLayout(self.field, 1)
         layout.addSpacing(0)
         self.room = layout.itemAt(layout.count() - 1).spacerItem()
         layout.addLayout(buttons)
@@ -2430,22 +2484,61 @@ class AboutBox(QDialog):
         self.show_answer()
 
     def restyle(self):
-        """The theme and interface size of the moment."""
+        """The theme and interface size of the moment, as APPLICATION-REQUIREMENTS 6.1 sets them at 100%."""
         chrono_look(self)
-        large = QFont(self.font())
+        c = ABOUT_DARK if _dark else ABOUT_LIGHT
+        self.setStyleSheet(f"""
+QPushButton {{ color: {c["text"]}; border: 1px solid {c["outline"]}; border-radius: {px(3)}px;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {c["button_top"]}, stop:1 {c["button_bottom"]}); }}
+QPushButton:pressed {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {c["button_bottom"]}, stop:1 {c["button_top"]}); }}
+QPushButton:disabled {{ color: {c["handle"]}; }}
+QPlainTextEdit {{ background: {c["field"]}; color: {c["text"]}; border: 1px solid {c["border"]};
+    selection-background-color: {c["selection"]}; selection-color: {c["selected"]}; }}
+QScrollBar:vertical {{ background: {c["field"]}; border: 1px solid {c["border"]}; width: {px(18)}px;
+    margin: {px(18)}px 0 {px(18)}px 0; }}
+QScrollBar::handle:vertical {{ background: {c["handle"]}; min-height: {px(24)}px; margin: {px(3)}px; }}
+QScrollBar::sub-line:vertical {{ subcontrol-origin: margin; subcontrol-position: top; height: {px(18)}px;
+    background: {c["field"]}; border: 1px solid {c["border"]}; }}
+QScrollBar::add-line:vertical {{ subcontrol-origin: margin; subcontrol-position: bottom; height: {px(18)}px;
+    background: {c["field"]}; border: 1px solid {c["border"]}; }}
+QScrollBar::up-arrow:vertical {{ image: url("{arrow_file("up", c["text"])}"); width: {px(10)}px; height: {px(10)}px; }}
+QScrollBar::down-arrow:vertical {{ image: url("{arrow_file("down", c["text"])}"); width: {px(10)}px;
+    height: {px(10)}px; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none; }}
+""")
+        # After the style sheet: setting a style sheet again brings back the palette and font of its first polish.
+        palette = self.palette()
+        for role, key in (("Window", "window"), ("WindowText", "text"), ("Base", "field"), ("Text", "text"),
+                          ("ButtonText", "text"), ("Highlight", "selection"), ("HighlightedText", "selected"),
+                          ("Link", "link")):
+            palette.setColor(getattr(QPalette.ColorRole, role), QColor(c[key]))
+        self.setPalette(palette)
+        font = QFont(QApplication.font())
+        font.setPointSizeF(11 * _scale)
+        for widget in (self, *self.findChildren(QWidget)):  # each part: a polished part keeps its old font
+            widget.setFont(font)
+        large = QFont(font)
         large.setBold(True)
-        if large.pointSizeF() > 0:
-            large.setPointSizeF(large.pointSizeF() * 1.3)
-        else:
-            large.setPixelSize(round(large.pixelSize() * 1.3))
+        large.setPointSizeF(11 * 1.4 * _scale)
         self.name.setFont(large)
-        self.top.setSpacing(px(16))  # 16 pixels at 100% between the icon and its lines (the owner)
-        self.layout().setSpacing(px(16))  # and between the icon's row and the licence; the buttons keep 24 above
+        self.licence.document().setDocumentMargin(px(12) - 1)  # with the frame's own pixel: 12 inside the border
+        self.check_button.setFixedSize(px(150), px(36))
+        self.close_button.setFixedSize(px(100), px(36))
+        self.answer.setFixedWidth(px(360))
+        self.buttons.setSpacing(px(16))  # the answer stands 16 pixels after Check for update
+        self.licence.setMinimumSize(px(629), px(302))
+        self.scroll.setFixedWidth(px(18))
+        self.field.setSpacing(px(6))
+        self.top.setSpacing(px(18))  # 18 pixels between the icon and its lines
+        self.layout().setSpacing(px(18))  # and between the icon's row and the licence; the buttons keep 24 above
         spacing(self.layout(), self.room)
-        self.page.setText(link(REPOSITORY_PAGE, REPOSITORY_PAGE))
-        # The icon is 64 pixels at the interface size, or as tall as the three lines when they need more; the
+        self.layout().setContentsMargins(px(18), px(18), px(18), px(18))  # the About box's wider margin
+        self.setMinimumSize(px(ABOUT_SIZE[0]), px(ABOUT_SIZE[1]))
+        self.page.setText(f'<a href="{REPOSITORY_PAGE}" style="color: {c["link"]};">{REPOSITORY_PAGE}</a>')
+        # The icon is 80 pixels at the interface size, or as tall as the three lines when they need more; the
         # stretches between the lines take up the rest, so the lines end exactly at the icon's bottom.
-        side = max(px(64), sum(label.sizeHint().height() for label in (self.name, self.copyright, self.page)))
+        side = max(px(80), sum(label.sizeHint().height() for label in (self.name, self.copyright, self.page)))
         self.words.setFixedHeight(side)
         self.icon.setFixedSize(side, side)
         self.icon.setPixmap(app_icon(icon_path("icon", _dark)).pixmap(side, side))

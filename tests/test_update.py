@@ -22,9 +22,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import denon_remote as o  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_update.py 1.0.41"
+__version__ = "test_update.py 1.0.42"
 
 # --- Version history ----------------------------------------------------
+# v1.0.42: The About box's specs (APPLICATION-REQUIREMENTS 6.1)
 # v1.0.41: Only the text of LICENSE; 16 pixels around the icon's row
 # v1.0.40: The receiver address dialog: its own window in chrono's look, readable
 # v1.0.39: 12 pixels between the icon and the licence
@@ -211,12 +212,11 @@ check("Esc closes it and its place is saved", not about.isVisible() and isinstan
       and json.loads(o.CONFIG_PATH.read_text()).get("about") == a.config["about"])
 before = o._dark
 win.theme_button.click()
-check("the About box follows the theme, in chrono's colours", o._dark != before
+check("the About box follows the theme, in its own colours", o._dark != before
       and about.palette().color(o.QPalette.ColorRole.Window).name()
-      == (o.CHRONO_DARK if o._dark else o.CHRONO_LIGHT)["Window"])
-check("chrono's look: Fusion on every part, the name bold", about.style().name().lower() == "fusion"
-      and about.check_button.style().name().lower() == "fusion" and about.name.font().bold()
-      and about.check_button.autoDefault())
+      == (o.ABOUT_DARK if o._dark else o.ABOUT_LIGHT)["window"].lower())
+check("its own Fusion style, the name bold", about.findChild(o.QStyle, "fusion") is not None
+      and about.name.font().bold())
 
 # --- the three lines beside the icon are exactly as tall as the icon ------------------------------
 def lines_fit_icon(box):
@@ -238,18 +238,26 @@ def gaps(box):
         return widget.geometry().translated(widget.parentWidget().mapTo(box, o.QPoint(0, 0)))
     icon, words, licence = in_box(box.icon), in_box(box.words), in_box(box.licence)
     found = words.left() - icon.right() - 1, licence.top() - icon.bottom() - 1
-    if found != (o.px(16), o.px(16)):
+    if found != (o.px(18), o.px(18)):
         print(f"     gaps {found}, window {box.width()}x{box.height()}")
     return found
 
 
 check("the three lines are exactly as tall as the icon at 100%", lines_fit_icon(about))
-check("16 pixels right of the icon and below its row, at 100%", gaps(about) == (16, 16))
+check("18 pixels right of the icon and below its row, at 100%", gaps(about) == (18, 18))
+check("the specs at 100%: margin 18, icon 80, field 629 x 302, scroll bar outside, buttons, window 689 x 496",
+      about.icon.geometry().topLeft() == o.QPoint(18, 18) and about.icon.width() == 80
+      and about.licence.size() == o.QSize(629, 302) and about.scroll.isVisibleTo(about) and about.scroll.width() == 18
+      and about.scroll.x() - about.licence.geometry().right() - 1 == 6
+      and about.check_button.size() == o.QSize(150, 36) and about.close_button.size() == o.QSize(100, 36)
+      and about.answer.width() == 360 and about.minimumSize() == o.QSize(689, 496)
+      and about.close_button.isDefault() and not about.check_button.isDefault()
+      and about.name.font().pointSizeF() == 11 * 1.4 and about.copyright.font().pointSizeF() == 11)
 o.set_size(200)
 about.restyle()
 check("and at 200%: the lines fit the icon", lines_fit_icon(about))
 about.resize(o.px(o.ABOUT_SIZE[0]), o.px(o.ABOUT_SIZE[1]))  # the size a box opened at 200% has
-check("32 pixels at 200%", gaps(about) == (32, 32))
+check("36 pixels at 200%", gaps(about) == (36, 36))
 o.set_size(100)
 about.restyle()
 second = o.AboutBox(a.updater, {}, lambda: None)

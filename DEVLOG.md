@@ -181,3 +181,12 @@ version 3"), and the gaps right of the icon and below its row must be 16 pixels 
 line per paragraph (no line breaks inside sentences; every word unchanged; the title lines and the sample notice keep
 their own lines), and the About box shows the file exactly as it is, wrapping with the field's width. Both gaps are
 16 pixels at the interface size.
+
+## 2026-12-07, 1.0.42: the About box follows the chrono application requirements
+
+The owner's new About box specifications (section 6.1 of the chrono application requirements): 18 pixels of margin
+and between the parts, an 80-pixel icon, 11 pt text with the name bold at 1.4 times, the licence field 629 × 302 with
+12 pixels inside its border and an 18-pixel scroll bar outside it (6 pixels beside it, always shown, with arrows),
+Check for update 150 × 36 with its answer 16 pixels after it in a 360-pixel column, Close 100 × 36 and the default
+button, a first and smallest window of 689 × 496, and the mandatory dark and light colours. Home and End go to the
+start and the end of the licence. Sizes are at 100% and grow with the interface size.
