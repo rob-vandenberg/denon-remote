@@ -22,9 +22,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import denon_remote as o  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_update.py 1.0.36"
+__version__ = "test_update.py 1.0.37"
 
 # --- Version history ----------------------------------------------------
+# v1.0.37: Restart ends the app with exit(), which no window can refuse
 # v1.0.36: The About box in chrono's look: Fusion and chrono's colours
 # v1.0.35: The package names use hyphens
 # v1.0.34: Initial: the About box (F1, the tray), the choice of the release, the download and its fingerprint
@@ -211,6 +212,24 @@ check("the About box follows the theme, in chrono's colours", o._dark != before
 check("chrono's look: Fusion on every part, the name bold", about.style().name().lower() == "fusion"
       and about.check_button.style().name().lower() == "fusion" and about.name.font().bold()
       and about.check_button.autoDefault())
+
+# --- Restart and Quit end the app, also with the remote window and a dialog open --------------------
+ended = []
+real_exit, real_quit = QApplication.exit, QApplication.quit
+QApplication.exit = staticmethod(lambda code=0: ended.append(("exit", code)))
+QApplication.quit = staticmethod(lambda: ended.append(("quit",)))
+win.show()
+updater = a.updater
+updater.offer = {"version": (99, 0, 0), "page": "", "name": "x", "url": "", "size": 1, "sha256": ""}
+updater._set("installed", "updated")
+a.update_window = o.UpdateWindow(updater)
+a.update_window.show()
+updater.quit_requested.connect(lambda: None)
+updater.restart_after_quit = False
+a.updater.quit_requested.emit()
+until(lambda: ended, 2000)
+QApplication.exit, QApplication.quit = real_exit, real_quit
+check("Restart ends the app without asking the windows (exit, never quit)", ended == [("exit", 0)])
 
 print("FAILED" if fails else "ALL PASSED", fails)
 os._exit(1 if fails else 0)

@@ -40,9 +40,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.36"
+__version__ = "denon_remote.py 1.0.37"
 
 # --- Version history ----------------------------------------------------
+# v1.0.37: Quit and Restart always end the app, also with the remote window and a dialog open
 # v1.0.36: The About box and the update window look as Chrono IP Scanner's: dialogs in Qt's Fusion style with its
 #          dark and light colours and the system font; no window title gets the app's name added by Qt
 # v1.0.35: The update looks for the package names with hyphens (denon-remote-<version>-amd64.deb)
@@ -1659,7 +1660,9 @@ class RemoteWindow(QWidget):
             then()
 
     def quit(self):
-        self._leave(QApplication.quit)
+        # exit(), not quit(): quit() first asks every window to close and gives up when one refuses, and this window
+        # always refuses (closing hides it to the tray); with a dialog open the app then kept running.
+        self._leave(lambda: QApplication.exit(0))
 
     def _update_icon(self):
         """The app icon of the window's theme, dark or light."""

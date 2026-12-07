@@ -145,3 +145,11 @@ The About box and the update window were hand-styled and did not look like Chron
 screenshots). They are now dialogs in Qt's Fusion style with Chrono IP Scanner's dark and light colours and the system
 font at the interface size, as Chrono IP Scanner builds them; Check for update is the default button. Qt no longer
 adds "Denon Remote <version>" to window titles: the app sets no display name, as Chrono IP Scanner.
+
+## 2026-12-07, 1.0.37: Restart and Quit always end the app
+
+After Restart at the end of an update the dialog stayed and the app kept running (the owner). Qt's
+`QApplication.quit()` first asks every visible window to close and gives up when one refuses; the remote window always
+refuses (closing hides it to the tray), and with a dialog open Qt could ask it first. Quitting now uses
+`QApplication.exit(0)`, which no window can refuse; the position is still saved first and the new version still
+starts after a Restart. The tray menu's Quit had the same weakness and is fixed with it.
