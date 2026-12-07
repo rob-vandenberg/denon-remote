@@ -22,9 +22,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import denon_remote as o  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_update.py 1.0.43"
+__version__ = "test_update.py 1.0.44"
 
 # --- Version history ----------------------------------------------------
+# v1.0.44: The licence keeps the indents of the original text
 # v1.0.43: Noto Sans is the app's font
 # v1.0.42: The About box's specs (APPLICATION-REQUIREMENTS 6.1)
 # v1.0.41: Only the text of LICENSE; 16 pixels around the icon's row
@@ -198,7 +199,8 @@ check("the name and version, the copyright and the link",
 licence = about.licence.toPlainText()
 check("only the text of LICENSE, read only", about.licence.isReadOnly()
       and licence == Path("LICENSE").read_text(encoding="utf-8")
-      and licence.startswith("GNU AFFERO GENERAL PUBLIC LICENSE\nVersion 3, 19 November 2007"))
+      and [line.strip() for line in licence.splitlines()[:2]]
+      == ["GNU AFFERO GENERAL PUBLIC LICENSE", "Version 3, 19 November 2007"])
 check("LICENSE has no line breaks inside a paragraph", "\nsoftware and other kinds of works" not in licence)
 win.activateWindow()
 until(lambda: win.isActiveWindow(), 1000)
