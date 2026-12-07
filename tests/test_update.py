@@ -22,9 +22,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import denon_remote as o  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_update.py 1.0.37"
+__version__ = "test_update.py 1.0.38"
 
 # --- Version history ----------------------------------------------------
+# v1.0.38: The lines beside the About box icon are as tall as the icon
 # v1.0.37: Restart ends the app with exit(), which no window can refuse
 # v1.0.36: The About box in chrono's look: Fusion and chrono's colours
 # v1.0.35: The package names use hyphens
@@ -212,6 +213,27 @@ check("the About box follows the theme, in chrono's colours", o._dark != before
 check("chrono's look: Fusion on every part, the name bold", about.style().name().lower() == "fusion"
       and about.check_button.style().name().lower() == "fusion" and about.name.font().bold()
       and about.check_button.autoDefault())
+
+# --- the three lines beside the icon are exactly as tall as the icon ------------------------------
+def lines_fit_icon(box):
+    box.show()
+    spin(50)
+    icon, name, page = box.icon.geometry(), box.name.geometry(), box.page.geometry()
+    return name.top() == icon.top() and page.bottom() == icon.bottom()
+
+
+check("the three lines are exactly as tall as the icon at 100%", lines_fit_icon(about))
+o.set_size(200)
+about.restyle()
+check("and at 200%", lines_fit_icon(about))
+o.set_size(100)
+about.restyle()
+second = o.AboutBox(a.updater, {}, lambda: None)
+del second
+spin(50)
+third = o.AboutBox(a.updater, {}, lambda: None)
+check("a new About box after another was deleted works (each owns its style)", lines_fit_icon(third))
+third.close()
 
 # --- Restart and Quit end the app, also with the remote window and a dialog open --------------------
 ended = []

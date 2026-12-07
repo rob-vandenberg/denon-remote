@@ -153,3 +153,10 @@ After Restart at the end of an update the dialog stayed and the app kept running
 refuses (closing hides it to the tray), and with a dialog open Qt could ask it first. Quitting now uses
 `QApplication.exit(0)`, which no window can refuse; the position is still saved first and the new version still
 starts after a Restart. The tray menu's Quit had the same weakness and is fixed with it.
+
+## 2026-12-07, 1.0.38: the lines beside the About box icon are as tall as the icon
+
+As in Chrono Vault's About box (the owner's screenshot): the name lines up with the top of the icon and the link with
+its bottom, the gaps between the three lines take up the rest, at every interface size; when the system font makes
+the lines taller than the icon, the icon grows with them. Each dialog now owns its Fusion style, so a second dialog
+never uses a style deleted with the first.

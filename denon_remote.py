@@ -40,9 +40,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.37"
+__version__ = "denon_remote.py 1.0.38"
 
 # --- Version history ----------------------------------------------------
+# v1.0.38: The three lines beside the About box icon are exactly as tall as the icon
 # v1.0.37: Quit and Restart always end the app, also with the remote window and a dialog open
 # v1.0.36: The About box and the update window look as Chrono IP Scanner's: dialogs in Qt's Fusion style with its
 #          dark and light colours and the system font; no window title gets the app's name added by Qt
@@ -1936,7 +1937,6 @@ CHRONO_DARK = {"Window": "#2a2e33", "WindowText": "#e6e9ec", "Base": "#1e2226", 
                "BrightText": "#ffffff", "Highlight": "#3b7dc0", "HighlightedText": "#ffffff", "Link": "#70aeee",
                "LinkVisited": "#b294e0", "ToolTipBase": "#3a4047", "ToolTipText": "#e6e9ec", "Light": "#464c53",
                "Midlight": "#393e44", "Mid": "#22262a", "Dark": "#191c20", "Shadow": "#121417", "Accent": "#3b7dc0"}
-_fusion = None
 
 
 def chrono_palette(dark: bool) -> QPalette:
@@ -1951,11 +1951,13 @@ def chrono_palette(dark: bool) -> QPalette:
 def chrono_look(window: QWidget):
     """Chrono IP Scanner's look on a dialog: Qt's Fusion style, its colours of the current theme, and the system font
     at the interface size. The remote window keeps its own style."""
-    global _fusion
-    if _fusion is None:
-        _fusion = QStyleFactory.create("Fusion")
+    fusion = window.findChild(QStyle, "fusion")
+    if fusion is None:  # the window owns its style, so it lives exactly as long as the window
+        fusion = QStyleFactory.create("Fusion")
+        fusion.setObjectName("fusion")
+        fusion.setParent(window)
     for widget in (window, *window.findChildren(QWidget)):
-        widget.setStyle(_fusion)  # a style is not passed on to the children
+        widget.setStyle(fusion)  # a style is not passed on to the children
     window.setPalette(chrono_palette(_dark))
     font = QFont(QApplication.font())
     if font.pointSizeF() > 0:
@@ -2386,16 +2388,24 @@ class AboutBox(QDialog):
         self.setWindowTitle("About Denon Remote")
         self.icon = QLabel()
         self.name = name = QLabel(f"Denon Remote {project_version()}".strip())
-        copyright_line = QLabel("Copyright © 2026 Rob Vandenberg")
+        self.copyright = QLabel("Copyright © 2026 Rob Vandenberg")
         self.page = QLabel()
         self.page.setTextFormat(Qt.TextFormat.RichText)
         self.page.setOpenExternalLinks(True)
-        words = QVBoxLayout()
-        for part in (name, copyright_line, self.page):
+        # The three lines stand exactly as tall as the icon: the name level with its top, the link with its bottom.
+        self.words = words = QVBoxLayout()
+        words.setContentsMargins(0, 0, 0, 0)
+        words.setSpacing(0)
+        self.gaps = []
+        for part in (name, self.copyright, self.page):
+            if self.gaps or part is not name:
+                words.addSpacing(0)
+                self.gaps.append(words.itemAt(words.count() - 1).spacerItem())
             words.addWidget(part)
         top = QHBoxLayout()
         top.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
         top.addLayout(words, 1)
+        top.setAlignment(words, Qt.AlignmentFlag.AlignTop)
         self.licence = QPlainTextEdit(licence_text())
         self.licence.setReadOnly(True)
         self.check_button = QPushButton("Check for update")
@@ -2433,8 +2443,17 @@ class AboutBox(QDialog):
             large.setPixelSize(round(large.pixelSize() * 1.3))
         self.name.setFont(large)
         spacing(self.layout(), self.room)
-        self.icon.setPixmap(app_icon(icon_path("icon", _dark)).pixmap(px(64), px(64)))
         self.page.setText(link(REPOSITORY_PAGE, REPOSITORY_PAGE))
+        # The icon is 64 pixels at the interface size, or as tall as the three lines when they need more; the gaps
+        # between the lines take up the rest, so the lines end exactly at the icon's bottom.
+        lines = [label.sizeHint().height() for label in (self.name, self.copyright, self.page)]
+        side = max(px(64), sum(lines))
+        gap, rest = divmod(side - sum(lines), 2)
+        for room, height in zip(self.gaps, (gap + rest, gap)):
+            room.changeSize(0, height, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        self.words.invalidate()
+        self.icon.setFixedSize(side, side)
+        self.icon.setPixmap(app_icon(icon_path("icon", _dark)).pixmap(side, side))
         self.setWindowIcon(app_icon(icon_path("icon", _dark)))
 
     def show_answer(self):
