@@ -160,3 +160,9 @@ As in Chrono Vault's About box (the owner's screenshot): the name lines up with 
 its bottom, the gaps between the three lines take up the rest, at every interface size; when the system font makes
 the lines taller than the icon, the icon grows with them. Each dialog now owns its Fusion style, so a second dialog
 never uses a style deleted with the first.
+
+## 2026-12-07, 1.0.39: room between the About box's icon and the licence
+
+The About box had Fusion's 6 pixels between the icon's row and the licence; Chrono Vault's has 12 (the owner). The
+About box now keeps 12 pixels between its parts at the interface size; the buttons keep their 24 pixels above. The three lines sit in a column held at the icon's height, with
+elastic gaps between them, so a window too small for its interface size never squeezes them.

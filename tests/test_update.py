@@ -22,9 +22,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import denon_remote as o  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_update.py 1.0.38"
+__version__ = "test_update.py 1.0.39"
 
 # --- Version history ----------------------------------------------------
+# v1.0.39: 12 pixels between the icon and the licence
 # v1.0.38: The lines beside the About box icon are as tall as the icon
 # v1.0.37: Restart ends the app with exit(), which no window can refuse
 # v1.0.36: The About box in chrono's look: Fusion and chrono's colours
@@ -218,11 +219,19 @@ check("chrono's look: Fusion on every part, the name bold", about.style().name()
 def lines_fit_icon(box):
     box.show()
     spin(50)
-    icon, name, page = box.icon.geometry(), box.name.geometry(), box.page.geometry()
-    return name.top() == icon.top() and page.bottom() == icon.bottom()
+    def in_box(widget):  # its place in the window, wherever it sits inside
+        return widget.geometry().translated(widget.parentWidget().mapTo(box, o.QPoint(0, 0)))
+    icon, name, page = in_box(box.icon), in_box(box.name), in_box(box.page)
+    fits = name.top() == icon.top() and page.bottom() == icon.bottom()
+    if not fits:
+        print(f"     icon {icon.top()}-{icon.bottom()}, name top {name.top()}, link bottom {page.bottom()}, "
+              f"window {box.width()}x{box.height()}")
+    return fits
 
 
 check("the three lines are exactly as tall as the icon at 100%", lines_fit_icon(about))
+check("12 pixels between the icon and the licence",
+      about.licence.geometry().top() - about.icon.geometry().bottom() - 1 == 12)
 o.set_size(200)
 about.restyle()
 check("and at 200%", lines_fit_icon(about))

@@ -40,9 +40,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.38"
+__version__ = "denon_remote.py 1.0.39"
 
 # --- Version history ----------------------------------------------------
+# v1.0.39: 12 pixels between the About box's icon row and the licence, as in Chrono Vault
 # v1.0.38: The three lines beside the About box icon are exactly as tall as the icon
 # v1.0.37: Quit and Restart always end the app, also with the remote window and a dialog open
 # v1.0.36: The About box and the update window look as Chrono IP Scanner's: dialogs in Qt's Fusion style with its
@@ -2393,19 +2394,17 @@ class AboutBox(QDialog):
         self.page.setTextFormat(Qt.TextFormat.RichText)
         self.page.setOpenExternalLinks(True)
         # The three lines stand exactly as tall as the icon: the name level with its top, the link with its bottom.
-        self.words = words = QVBoxLayout()
+        self.words = QWidget()  # held at the icon's height in restyle(), so a small window never squeezes it
+        words = QVBoxLayout(self.words)
         words.setContentsMargins(0, 0, 0, 0)
         words.setSpacing(0)
-        self.gaps = []
         for part in (name, self.copyright, self.page):
-            if self.gaps or part is not name:
-                words.addSpacing(0)
-                self.gaps.append(words.itemAt(words.count() - 1).spacerItem())
+            if part is not name:
+                words.addStretch(1)  # the gaps share whatever the icon's height leaves
             words.addWidget(part)
         top = QHBoxLayout()
         top.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
-        top.addLayout(words, 1)
-        top.setAlignment(words, Qt.AlignmentFlag.AlignTop)
+        top.addWidget(self.words, 1, Qt.AlignmentFlag.AlignTop)
         self.licence = QPlainTextEdit(licence_text())
         self.licence.setReadOnly(True)
         self.check_button = QPushButton("Check for update")
@@ -2442,16 +2441,13 @@ class AboutBox(QDialog):
         else:
             large.setPixelSize(round(large.pixelSize() * 1.3))
         self.name.setFont(large)
+        self.layout().setSpacing(px(12))  # 12 pixels between the icon's row, the licence and the buttons (Chrono Vault)
         spacing(self.layout(), self.room)
         self.page.setText(link(REPOSITORY_PAGE, REPOSITORY_PAGE))
-        # The icon is 64 pixels at the interface size, or as tall as the three lines when they need more; the gaps
-        # between the lines take up the rest, so the lines end exactly at the icon's bottom.
-        lines = [label.sizeHint().height() for label in (self.name, self.copyright, self.page)]
-        side = max(px(64), sum(lines))
-        gap, rest = divmod(side - sum(lines), 2)
-        for room, height in zip(self.gaps, (gap + rest, gap)):
-            room.changeSize(0, height, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
-        self.words.invalidate()
+        # The icon is 64 pixels at the interface size, or as tall as the three lines when they need more; the
+        # stretches between the lines take up the rest, so the lines end exactly at the icon's bottom.
+        side = max(px(64), sum(label.sizeHint().height() for label in (self.name, self.copyright, self.page)))
+        self.words.setFixedHeight(side)
         self.icon.setFixedSize(side, side)
         self.icon.setPixmap(app_icon(icon_path("icon", _dark)).pixmap(side, side))
         self.setWindowIcon(app_icon(icon_path("icon", _dark)))
