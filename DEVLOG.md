@@ -190,3 +190,10 @@ and between the parts, an 80-pixel icon, 11 pt text with the name bold at 1.4 ti
 Check for update 150 × 36 with its answer 16 pixels after it in a 360-pixel column, Close 100 × 36 and the default
 button, a first and smallest window of 689 × 496, and the mandatory dark and light colours. Home and End go to the
 start and the end of the licence. Sizes are at 100% and grow with the interface size.
+
+## 2026-12-07, 1.0.43: Noto Sans
+
+All chrono programs use Noto Sans and carry it in their package (the owner; chrono application requirements 8.1).
+`fonts/` holds NotoSans-Regular.ttf, NotoSans-Bold.ttf and the SIL Open Font License (OFL.txt), copied from
+chrono-ip-scanner. The app loads them at start and makes Noto Sans the font of every window at the system's size; the
+.deb, .rpm, Windows setup and `install.sh` carry the folder, and the package checks look for it.

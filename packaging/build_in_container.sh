@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # --- Version ------------------------------------------------------------
-# build_in_container.sh 1.0.34
+# build_in_container.sh 1.0.43
 # --- Version history ----------------------------------------------------
+# v1.0.43: The Noto Sans fonts (fonts/) go into the program folder: the app uses them
 # v1.0.34: LICENSE goes into the program folder: the About box shows it
 # v0.0.33: The icon folders art/icons-dark and art/icons-light go into the program folder
 # v0.0.32: The four icons the app uses (app and tray, dark and light) go into the program folder
@@ -17,7 +18,7 @@ export PIP_CACHE_DIR=/cache/pip NUITKA_CACHE_DIR=/cache/nuitka
 
 # Only what the build needs is copied, never the whole project folder (it holds private files).
 mkdir -p /work
-tar -C /src -cf - denon_remote.py pyproject.toml art LICENSE | tar -C /work -xf -
+tar -C /src -cf - denon_remote.py pyproject.toml art fonts LICENSE | tar -C /work -xf -
 python3.14 -m venv /work/venv
 # Nuitka 4.3 corrupts compiled inner functions with PySide6 and Python 3.14 (startup crash, Nuitka issue 4081); 4.2.2 is
 # the last good version. The Python packages come from the wheel folder in /cache/wheels; only a missing one is fetched.
@@ -43,6 +44,7 @@ cd /work
     --include-data-dir=art/icons-light=art/icons-light \
     --include-data-files=pyproject.toml=pyproject.toml \
     --include-data-files=LICENSE=LICENSE \
+    --include-data-dir=fonts=fonts \
     --output-dir=/out \
     --output-filename=denon-remote \
     denon_remote.py
@@ -51,4 +53,7 @@ mv /out/denon_remote.dist /out/denon-remote.dist
 for icon in denon-remote-icon-dark.svg denon-remote-icon-light.svg denon-remote-tray-dark.svg denon-remote-tray-light.svg \
         icons-dark/theme.svg icons-light/theme.svg; do
     [[ -f /out/denon-remote.dist/art/$icon ]] || { echo "art/$icon is missing from the program folder." >&2; exit 1; }
+done
+for font in NotoSans-Regular.ttf NotoSans-Bold.ttf OFL.txt; do
+    [[ -f /out/denon-remote.dist/fonts/$font ]] || { echo "fonts/$font is missing from the program folder." >&2; exit 1; }
 done

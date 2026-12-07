@@ -24,8 +24,8 @@ from pathlib import Path
 
 from PySide6.QtCore import (QByteArray, QCoreApplication, QDir, QEvent, QEventLoop, QLockFile, QObject, QPoint,
                           QProcess, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, ClassInfo, Signal, Slot)
-from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont, QGuiApplication, QIcon,
-                         QKeySequence, QPainter, QPalette, QPixmap, QShortcut, QTextCursor)
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication,
+                         QIcon, QKeySequence, QPainter, QPalette, QPixmap, QShortcut, QTextCursor)
 from PySide6.QtNetwork import (QAbstractSocket, QHostAddress, QLocalServer, QLocalSocket, QNetworkAccessManager,
                              QNetworkReply, QNetworkRequest, QTcpSocket, QUdpSocket)
 from PySide6.QtSvg import QSvgRenderer
@@ -41,9 +41,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.42"
+__version__ = "denon_remote.py 1.0.43"
 
 # --- Version history ----------------------------------------------------
+# v1.0.43: Noto Sans from the fonts folder is the font of the whole app
 # v1.0.42: The About box follows APPLICATION-REQUIREMENTS 6.1 (sizes, fonts, colours, scroll bar, Close default)
 # v1.0.41: The About box shows LICENSE as it is; 16 pixels around the icon's row
 # v1.0.40: The receiver address dialog has the About box's look and is readable on Windows
@@ -104,6 +105,7 @@ OLD_AUTOSTART_PATHS = (CONFIG_HOME / "autostart" / "denonremote.desktop",  # mad
                        CONFIG_HOME / "autostart" / "denremote.desktop")
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"  # Windows: the user's programs started at login
 RUN_NAME = "Denon Remote"
+FONTS = Path(__file__).resolve().parent / "fonts"  # Noto Sans, the font of every chrono program
 ART = Path(__file__).resolve().parent / "art"  # the start menu icon (denon-remote.svg) is the packages' business
 # Windows: the taskbar, and the tray on it, has its own theme ("Windows mode"), apart from the apps' ("app mode").
 PERSONALIZE_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
@@ -2802,6 +2804,20 @@ class App(QObject):
             self._use_host(host)
 
 
+def use_noto_sans(application: QApplication):
+    """Noto Sans from the program's fonts folder becomes the font of the whole app, at the system's size. Without the
+    files (a copy run from elsewhere) the system font stays."""
+    families = []
+    for name in ("NotoSans-Regular.ttf", "NotoSans-Bold.ttf"):
+        font_id = QFontDatabase.addApplicationFont(str(FONTS / name))
+        if font_id >= 0:
+            families += QFontDatabase.applicationFontFamilies(font_id)
+    if families:
+        font = QFont(application.font())
+        font.setFamily(families[0])
+        application.setFont(font)
+
+
 def qt_arguments() -> list[str]:
     """What Qt gets: the program name and -nograb, so an open drop-down or menu never takes the keyboard and mouse of
     the whole desktop (L-10). The app's own options are read from sys.argv."""
@@ -2869,6 +2885,7 @@ def main() -> int:
     application = QApplication(qt_arguments())
     application.setApplicationName(APP_ID)
     application.setQuitOnLastWindowClosed(False)
+    use_noto_sans(application)
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
     lock = QLockFile(os.path.join(lock_folder(), f"{APP_ID}.lock"))

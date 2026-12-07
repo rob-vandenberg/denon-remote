@@ -22,9 +22,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import denon_remote as o  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_update.py 1.0.42"
+__version__ = "test_update.py 1.0.43"
 
 # --- Version history ----------------------------------------------------
+# v1.0.43: Noto Sans is the app's font
 # v1.0.42: The About box's specs (APPLICATION-REQUIREMENTS 6.1)
 # v1.0.41: Only the text of LICENSE; 16 pixels around the icon's row
 # v1.0.40: The receiver address dialog: its own window in chrono's look, readable
@@ -297,6 +298,15 @@ for _ in range(2):
           and seen.get("icon"))
     win.theme_button.click()
 check("Cancel keeps the receiver's address", a.receiver.host == "127.0.0.1")
+
+# --- Noto Sans, from the program's fonts folder, is the font of the whole app ---------------------------------
+o.use_noto_sans(app)
+check("Noto Sans is the app's font, regular and bold", app.font().family() == "Noto Sans"
+      and all((o.FONTS / name).is_file() for name in ("NotoSans-Regular.ttf", "NotoSans-Bold.ttf", "OFL.txt")))
+box = o.AboutBox(a.updater, {}, lambda: None)
+check("the About box writes in Noto Sans, 11 pt", box.copyright.font().family() == "Noto Sans"
+      and box.copyright.font().pointSizeF() == 11)
+box.close()
 
 # --- Restart and Quit end the app, also with the remote window and a dialog open --------------------
 ended = []
