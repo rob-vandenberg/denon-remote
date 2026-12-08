@@ -41,9 +41,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.43"
+__version__ = "denon_remote.py 1.0.45"
 
 # --- Version history ----------------------------------------------------
+# v1.0.45: The application icon is art/denon-remote.svg (G-51), also in the window and the About box; the tray keeps its theme icons
 # v1.0.43: Noto Sans from the fonts folder is the font of the whole app
 # v1.0.42: The About box follows APPLICATION-REQUIREMENTS 6.1 (sizes, fonts, colours, scroll bar, Close default)
 # v1.0.41: The About box shows LICENSE as it is; 16 pixels around the icon's row
@@ -961,13 +962,13 @@ def dark_theme(tray: bool = False) -> bool:
 
 
 def icon_path(kind: str, dark: bool) -> Path:
-    """art/denon-remote-<kind>-<dark|light>.svg, kind "icon" (in the app) or "tray"; a missing tray icon gives way to
-    the app icon of the same theme, and the other way round."""
-    shade = "dark" if dark else "light"
-    path = ART / f"denon-remote-{kind}-{shade}.svg"
-    if not path.exists():
-        path = ART / f"denon-remote-{'icon' if kind == 'tray' else 'tray'}-{shade}.svg"
-    return path
+    """Kind "icon": art/denon-remote.svg, the application icon, in every theme (G-51). Kind "tray":
+    art/denon-remote-tray-<dark|light>.svg; a missing tray icon gives way to the application icon."""
+    application = ART / "denon-remote.svg"
+    if kind != "tray":
+        return application
+    path = ART / f"denon-remote-tray-{'dark' if dark else 'light'}.svg"
+    return path if path.exists() else application
 
 
 def app_icon(path: Path, opacity: float = 1.0) -> QIcon:

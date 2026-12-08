@@ -197,3 +197,7 @@ All chrono programs use Noto Sans and carry it in their package (the owner; chro
 `fonts/` holds NotoSans-Regular.ttf, NotoSans-Bold.ttf and the SIL Open Font License (OFL.txt), copied from
 chrono-ip-scanner. The app loads them at start and makes Noto Sans the font of every window at the system's size; the
 .deb, .rpm, Windows setup and `install.sh` carry the folder, and the package checks look for it.
+
+## 1.0.45 (2026-12-08): The application icon in the window
+
+The window and the About box show `art/denon-remote.svg`, the application icon, in both themes (G-51, the owner, 8 December 2026); the tray keeps its dark and light icons. Both builds carry the file into the program folder.

@@ -1,6 +1,7 @@
 # --- Version ------------------------------------------------------------
-# build_windows.ps1 1.0.43
+# build_windows.ps1 1.0.45
 # --- Version history ----------------------------------------------------
+# v1.0.45: The application icon is art/denon-remote.svg (G-51), also in the window and the About box; the tray keeps its theme icons
 # v1.0.43: The Noto Sans fonts (fonts\) go into the program folder: the app uses them
 # v1.0.35: The setup's name uses hyphens
 # v1.0.34: LICENSE goes into the program folder: the About box shows it
@@ -41,6 +42,7 @@ if ($LASTEXITCODE -ne 0) { throw "the icon could not be made" }
     --assume-yes-for-downloads `
     --enable-plugin=pyside6 `
     --include-qt-plugins=sensible `
+    --include-data-files="$Root\art\denon-remote.svg=art\denon-remote.svg" `
     --include-data-files="$Root\art\denon-remote-icon-dark.svg=art\denon-remote-icon-dark.svg" `
     --include-data-files="$Root\art\denon-remote-icon-light.svg=art\denon-remote-icon-light.svg" `
     --include-data-files="$Root\art\denon-remote-tray-dark.svg=art\denon-remote-tray-dark.svg" `

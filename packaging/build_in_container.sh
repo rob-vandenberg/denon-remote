@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # --- Version ------------------------------------------------------------
-# build_in_container.sh 1.0.43
+# build_in_container.sh 1.0.45
 # --- Version history ----------------------------------------------------
+# v1.0.45: The application icon is art/denon-remote.svg (G-51), also in the window and the About box; the tray keeps its theme icons
 # v1.0.43: The Noto Sans fonts (fonts/) go into the program folder: the app uses them
 # v1.0.34: LICENSE goes into the program folder: the About box shows it
 # v0.0.33: The icon folders art/icons-dark and art/icons-light go into the program folder
@@ -36,6 +37,7 @@ cd /work
     --assume-yes-for-downloads \
     --enable-plugin=pyside6 \
     --include-qt-plugins=sensible \
+    --include-data-files=art/denon-remote.svg=art/denon-remote.svg \
     --include-data-files=art/denon-remote-icon-dark.svg=art/denon-remote-icon-dark.svg \
     --include-data-files=art/denon-remote-icon-light.svg=art/denon-remote-icon-light.svg \
     --include-data-files=art/denon-remote-tray-dark.svg=art/denon-remote-tray-dark.svg \
@@ -50,7 +52,7 @@ cd /work
     denon_remote.py
 # Nuitka names the folder after the script; the packages expect denon-remote.dist.
 mv /out/denon_remote.dist /out/denon-remote.dist
-for icon in denon-remote-icon-dark.svg denon-remote-icon-light.svg denon-remote-tray-dark.svg denon-remote-tray-light.svg \
+for icon in denon-remote.svg denon-remote-icon-dark.svg denon-remote-icon-light.svg denon-remote-tray-dark.svg denon-remote-tray-light.svg \
         icons-dark/theme.svg icons-light/theme.svg; do
     [[ -f /out/denon-remote.dist/art/$icon ]] || { echo "art/$icon is missing from the program folder." >&2; exit 1; }
 done

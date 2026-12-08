@@ -21,9 +21,10 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 0.0.33"
+__version__ = "test_app.py 1.0.45"
 
 # --- Version history ----------------------------------------------------
+# v1.0.45: The window shows art/denon-remote.svg, the application icon, in both themes (G-51)
 # v0.0.33: Tests the theme button, the saved theme, following the desktop, and the icon files of both themes
 # v0.0.32: Tests that the window and tray icons follow the dark or light theme
 # v0.0.31: A second start brings the running copy's window forward
@@ -413,7 +414,7 @@ def same_image(icon, path):
 
 
 check("icon files by theme", [o.icon_path(k, d).name for k in ("icon", "tray") for d in (True, False)]
-      == ["denon-remote-icon-dark.svg", "denon-remote-icon-light.svg",
+      == ["denon-remote.svg", "denon-remote.svg",
           "denon-remote-tray-dark.svg", "denon-remote-tray-light.svg"])
 real_dark_theme = o.dark_theme
 looks = []
