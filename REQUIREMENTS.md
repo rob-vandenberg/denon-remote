@@ -53,6 +53,13 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
    window between a dark and a light theme at once: colours, icons and window icon. The choice is remembered
    between starts; until the first click the window follows the desktop's theme, also when that changes. The tray
    icon follows the desktop, not this button.
+9. Receiver photo: right of the model name, between it and Option and Info, a front photo of the recognised
+   receiver, as high as its place, centred, its proportions kept, at every interface size. The photos are the PNG
+   files in `art/models/`, named after the models (not in git; in the packages). A photo is found by the model
+   number the receiver reports: case and punctuation do not count; the letters after the number (the region letter
+   H) do not count; the three letters in front (AVR, AVC, DRA) count only when photos with different letters exist
+   for the same number ("X3900" and "AVR-X3900H" find `AVC-X3900H.png`). While searching, or without a photo for
+   the model, the place stays empty.
 
 ## 5. Behaviour
 

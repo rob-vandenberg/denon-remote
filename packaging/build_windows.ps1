@@ -1,6 +1,7 @@
 # --- Version ------------------------------------------------------------
-# build_windows.ps1 1.0.45
+# build_windows.ps1 1.0.46
 # --- Version history ----------------------------------------------------
+# v1.0.46: The receiver photos (art\models\*.png) go into the program folder; the WebP originals do not
 # v1.0.45: The application icon is art/denon-remote.svg (G-51), also in the window and the About box; the tray keeps its theme icons
 # v1.0.43: The Noto Sans fonts (fonts\) go into the program folder: the app uses them
 # v1.0.35: The setup's name uses hyphens
@@ -52,6 +53,7 @@ if ($LASTEXITCODE -ne 0) { throw "the icon could not be made" }
     --include-data-files="$Root\pyproject.toml=pyproject.toml" `
     --include-data-files="$Root\LICENSE=LICENSE" `
     --include-data-dir="$Root\fonts=fonts" `
+    --include-data-files="$Root\art\models\*.png=art\models\" `
     --windows-console-mode=disable `
     --windows-icon-from-ico=$Icon `
     --product-name="Denon Remote" `
@@ -67,7 +69,7 @@ if ($LASTEXITCODE -ne 0) { throw "Nuitka failed" }
 Rename-Item "$Build\denon_remote.dist" "denon-remote.dist"
 foreach ($Needed in "art\denon-remote-icon-dark.svg", "art\denon-remote-icon-light.svg", "art\denon-remote-tray-dark.svg", "art\denon-remote-tray-light.svg",
         "art\icons-dark\theme.svg", "art\icons-light\theme.svg", "pyproject.toml", "LICENSE",
-        "fonts\NotoSans-Regular.ttf", "fonts\NotoSans-Bold.ttf", "fonts\OFL.txt") {
+        "fonts\NotoSans-Regular.ttf", "fonts\NotoSans-Bold.ttf", "fonts\OFL.txt", "art\models\AVC-X3900H.png") {
     if (-not (Test-Path "$Build\denon-remote.dist\$Needed")) { throw "$Needed is missing from the program folder" }
 }
 

@@ -201,3 +201,14 @@ chrono-ip-scanner. The app loads them at start and makes Noto Sans the font of e
 ## 1.0.45 (2026-12-08): The application icon in the window
 
 The window and the About box show `art/denon-remote.svg`, the application icon, in both themes (G-51, the owner, 8 December 2026); the tray keeps its dark and light icons. Both builds carry the file into the program folder.
+
+## 2026-12-08, 1.0.46: a photo of the receiver beside the model name
+
+The owner's screenshot marked the empty place right of the model name, between it and Option and Info; the photo of
+the recognised receiver now shows there (about 221 × 67 design pixels, measured from his screenshot taken at about
+106%), as high as its place, centred, at every interface size. The photos are the owner's PNGs in `art/models/`
+(640 pixels wide, named after the models); `art/models/` is in `.gitignore`, the packages carry the PNGs only. The
+photo is found by the model number, by the owner's rules: case and punctuation do not count, the letters after the
+number do not count, the three letters in front count only between photos of the same number. `push.sh` already
+sends the whole `art` folder to the Windows twin, so `delivery.conf` needed no `TWIN_EXTRA` (it would have sent the
+folder twice).

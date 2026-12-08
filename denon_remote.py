@@ -41,9 +41,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.45"
+__version__ = "denon_remote.py 1.0.46"
 
 # --- Version history ----------------------------------------------------
+# v1.0.46: A photo of the recognised receiver from art/models/ beside the model name, found by the model's number
 # v1.0.45: The application icon is art/denon-remote.svg (G-51), also in the window and the About box; the tray keeps its theme icons
 # v1.0.43: Noto Sans from the fonts folder is the font of the whole app
 # v1.0.42: The About box follows APPLICATION-REQUIREMENTS 6.1 (sizes, fonts, colours, scroll bar, Close default)
@@ -108,6 +109,7 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"  # Windows: the user'
 RUN_NAME = "Denon Remote"
 FONTS = Path(__file__).resolve().parent / "fonts"  # Noto Sans, the font of every chrono program
 ART = Path(__file__).resolve().parent / "art"  # the start menu icon (denon-remote.svg) is the packages' business
+MODELS = ART / "models"  # a front photo per receiver model, named after the model (not in git)
 # Windows: the taskbar, and the tray on it, has its own theme ("Windows mode"), apart from the apps' ("app mode").
 PERSONALIZE_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 
@@ -181,6 +183,25 @@ def parse_device_info(xml_text: str) -> dict:
         if match:
             info[key] = match.group(1)
     return info
+
+
+def model_key(name: str) -> tuple[str, str] | None:
+    """A model name as (prefix, number): "AVC-X3900H" is ("AVC", "X3900"), "x3900" is ("", "X3900").
+
+    Case and punctuation do not count; the three letters in front are the prefix; the letters after the number
+    (the region letter H, and extras like DAB) do not count. None when the name has no model number."""
+    match = re.fullmatch(r"(?:([A-Z]{3})(?=[A-Z]?\d))?([A-Z]?\d+)[A-Z]*", re.sub(r"[^A-Z0-9]", "", name.upper()))
+    return (match.group(1) or "", match.group(2)) if match else None
+
+
+def model_picture(model: str, folder: Path = MODELS) -> Path | None:
+    """The photo in folder for a reported model: the same number; the prefix decides only between photos of the
+    same number (then the one with the receiver's prefix, else the first by name). None when there is none."""
+    key = model_key(model)
+    if not key:
+        return None
+    same = [path for path in sorted(folder.glob("*.png")) if (model_key(path.stem) or ("", ""))[1] == key[1]]
+    return next((path for path in same if model_key(path.stem)[0] == key[0]), same[0] if same else None)
 
 
 # --- protocol -----------------------------------------------------------------
@@ -1246,6 +1267,9 @@ class RemoteWindow(QWidget):
         self.zone_label = self._label(page, "Main", 88, 96, 420, 26, 18, 500)
         self._button(page, "Option", 532, 66, 120, 32, lambda: self._send("MNOPT"))
         self._button(page, "Info", 532, 106, 120, 32, lambda: self._send("MNINF"))
+        self.model_photo = QLabel(page)  # the receiver's front, between the model name and Option/Info
+        self.model_photo.setGeometry(px(266), px(69 - NAV_H), px(221), px(67))
+        self.model_photo.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self._label(page, "Favorites", 38, 155, 200, 22, 14)
         self.tiles: dict[str, QPushButton] = {}
@@ -1494,6 +1518,17 @@ class RemoteWindow(QWidget):
             action.setChecked(zone.id == self.zone_id)
         menu.popup(self.zone_menu_button.mapToGlobal(self.zone_menu_button.rect().topLeft()))
 
+    def _show_model_photo(self, model: str):
+        """The photo of the model, as high as its place and centred in it; empty without a model or a photo."""
+        path = model_picture(model) if model else None
+        photo = QPixmap(str(path)) if path else QPixmap()
+        if not photo.isNull():
+            ratio = self.model_photo.devicePixelRatioF()  # sharp on HiDPI screens
+            photo = photo.scaled(self.model_photo.size() * ratio, Qt.AspectRatioMode.KeepAspectRatio,
+                                 Qt.TransformationMode.SmoothTransformation)
+            photo.setDevicePixelRatio(ratio)
+        self.model_photo.setPixmap(photo)
+
     @staticmethod
     def _delete(widgets):
         for widget in widgets:
@@ -1504,6 +1539,7 @@ class RemoteWindow(QWidget):
         """Refresh everything that depends on what the receiver says it has."""
         info = self.state.info
         self.title.setText(info.model or "Searching for receiver…")
+        self._show_model_photo(info.model)
         if self.zone_id not in [z.id for z in info.zones]:
             self.zone_id = 1
 

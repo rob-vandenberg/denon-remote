@@ -146,6 +146,10 @@ cp "$src/LICENSE" "$share/"  # the About box shows it
 cp -r "$src/fonts" "$share/"  # the app's font, Noto Sans
 for i in $icons; do cp "$src/art/$i" "$share/art/"; done
 cp -r "$src/art/icons-dark" "$src/art/icons-light" "$share/art/"
+if [ -d "$src/art/models" ]; then  # the receiver photos; a copy from GitHub has none
+    mkdir -p "$share/art/models"
+    for photo in "$src"/art/models/*.png; do [ -f "$photo" ] && cp "$photo" "$share/art/models/"; done
+fi
 cp "$src/art/denon-remote.svg" "$icon"
 
 cat > "$bin" <<EOF

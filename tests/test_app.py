@@ -21,9 +21,10 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 1.0.45"
+__version__ = "test_app.py 1.0.46"
 
 # --- Version history ----------------------------------------------------
+# v1.0.46: Tests finding the receiver photo by the model's number, and the photo in the window
 # v1.0.45: The window shows art/denon-remote.svg, the application icon, in both themes (G-51)
 # v0.0.33: Tests the theme button, the saved theme, following the desktop, and the icon files of both themes
 # v0.0.32: Tests that the window and tray icons follow the dark or light theme
@@ -75,6 +76,18 @@ check("volume parse", o.parse_volume("50") == 100 and o.parse_volume("505") == 1
 check("volume command", o.volume_command(100) == "50" and o.volume_command(101) == "505" and o.volume_command(9) == "045")
 check("device info", o.parse_device_info("<a><ModelName>AVC-X3900H</ModelName><MacAddress>00AA</MacAddress></a>")
       == {"model": "AVC-X3900H", "mac": "00AA"})
+photos = o.Path(tempfile.mkdtemp())
+for name in ("AVC-A10H", "AVC-A1H", "AVC-X3900H", "DRA-900H"):
+    (photos / f"{name}.png").touch()
+found = {name: (o.model_picture(name, photos) or o.Path("-")).stem
+         for name in ("AVC-X3900H", "avc_x3900h", "AVR-X3900H", "X3900", "AVC-A1H", "AVC-A10H", "DRA-900", "AVC-X6800H", "")}
+check(f"photo by model number ({found})", found == {"AVC-X3900H": "AVC-X3900H", "avc_x3900h": "AVC-X3900H",
+      "AVR-X3900H": "AVC-X3900H", "X3900": "AVC-X3900H", "AVC-A1H": "AVC-A1H", "AVC-A10H": "AVC-A10H",
+      "DRA-900": "DRA-900H", "AVC-X6800H": "-", "": "-"})
+(photos / "AVR-X3900H.png").touch()
+check("the prefix decides between photos of one number", o.model_picture("AVR-X3900H", photos).stem == "AVR-X3900H"
+      and o.model_picture("AVC-X3900H", photos).stem == "AVC-X3900H")
+o.shutil.rmtree(photos)
 
 f = Fake()
 o.INFO_PORT = f.http_port
@@ -98,6 +111,14 @@ check("top bar shows renamed input", w.source_label.text() == "SHIELD")
 check("favorite tile uses receiver name", w.tiles["SAT/CBL"].text().strip() == "SHIELD")
 check("mode label from receiver", until(lambda: w.active_mode() == "Dolby Atmos/DSurr"))
 check("tooltip", "SHIELD" in a.tray.icon.toolTip() and "AVC-X3900H" in a.tray.icon.toolTip())
+photo = w.model_photo.pixmap()
+check("the window shows the receiver's photo", (o.MODELS / "AVC-X3900H.png").is_file() and not photo.isNull()
+      and photo.height() / photo.devicePixelRatio() == w.model_photo.height())
+s.info.model = "AVC-X9999H"
+w.rebuild()
+check("no photo for a model without one", w.model_photo.pixmap().isNull())
+s.info.model = "AVC-X3900H"
+w.rebuild()
 check("mac remembered", until(lambda: o.load_config().get("mac") == "000678E95350"))
 # --- inputs -------------------------------------------------------------------
 w.tiles["BD"].click()

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # --- Version ------------------------------------------------------------
-# build_in_container.sh 1.0.45
+# build_in_container.sh 1.0.46
 # --- Version history ----------------------------------------------------
+# v1.0.46: The receiver photos (art/models/*.png) go into the program folder; the WebP originals do not
 # v1.0.45: The application icon is art/denon-remote.svg (G-51), also in the window and the About box; the tray keeps its theme icons
 # v1.0.43: The Noto Sans fonts (fonts/) go into the program folder: the app uses them
 # v1.0.34: LICENSE goes into the program folder: the About box shows it
@@ -47,6 +48,7 @@ cd /work
     --include-data-files=pyproject.toml=pyproject.toml \
     --include-data-files=LICENSE=LICENSE \
     --include-data-dir=fonts=fonts \
+    --include-data-files="art/models/*.png=art/models/" \
     --output-dir=/out \
     --output-filename=denon-remote \
     denon_remote.py
@@ -56,6 +58,7 @@ for icon in denon-remote.svg denon-remote-icon-dark.svg denon-remote-icon-light.
         icons-dark/theme.svg icons-light/theme.svg; do
     [[ -f /out/denon-remote.dist/art/$icon ]] || { echo "art/$icon is missing from the program folder." >&2; exit 1; }
 done
+[[ -f /out/denon-remote.dist/art/models/AVC-X3900H.png ]] || { echo "art/models/AVC-X3900H.png is missing from the program folder." >&2; exit 1; }
 for font in NotoSans-Regular.ttf NotoSans-Bold.ttf OFL.txt; do
     [[ -f /out/denon-remote.dist/fonts/$font ]] || { echo "fonts/$font is missing from the program folder." >&2; exit 1; }
 done
