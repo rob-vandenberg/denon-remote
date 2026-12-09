@@ -220,3 +220,11 @@ asked for it when the model is not among the photos, looking good in both themes
 (cropped from the canvas), as large as fit the photo's place (about 221 × 52 at 100%), recoloured to the theme's dim
 text colour (#9aa1a7 dark, #6b7177 light); a theme switch rebuilds the window and so the logo. While searching the
 place stays empty. Both builds, `install.sh` and the package check carry the file.
+
+## 2026-12-09, 1.0.48: every part of the dialogs in our theme's colours
+
+The owner's screenshot (Windows, light desktop, the app's dark theme): "You have the newest version" was black in the
+dark About box. Cause: the dialogs set our palette on the window only; the About box's style sheet stops a window's
+palette from reaching its parts, so plain lines took Qt's colours, which follow the desktop. Now every part of the
+About box, the update window and the address dialog gets our theme's palette by name, and the dialogs' buttons carry
+no desktop icons. `tests/test_update.py` checks it with Qt's colours set to the other theme.

@@ -22,9 +22,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import denon_remote as o  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_update.py 1.0.44"
+__version__ = "test_update.py 1.0.48"
 
 # --- Version history ----------------------------------------------------
+# v1.0.48: Every part of the dialogs takes our theme's colours, also when Qt's follow the other theme
 # v1.0.44: The licence keeps the indents of the original text
 # v1.0.43: Noto Sans is the app's font
 # v1.0.42: The About box's specs (APPLICATION-REQUIREMENTS 6.1)
@@ -309,6 +310,56 @@ box = o.AboutBox(a.updater, {}, lambda: None)
 check("the About box writes in Noto Sans, 11 pt", box.copyright.font().family() == "Noto Sans"
       and box.copyright.font().pointSizeF() == 11)
 box.close()
+
+# --- Every part of the dialogs takes our theme's colours, never Qt's (which follow the desktop) -------------------
+from PySide6.QtGui import QPalette  # noqa: E402
+from PySide6.QtWidgets import QWidget  # noqa: E402
+
+TEXT_ROLES = (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText)
+
+
+def wrong_colours(window, text, background, every_background=True):
+    """The parts of a window whose text or background is not ours, by class name. The About box's style sheet gives
+    some parts their own background (the licence field, the buttons' gradient): there only the box's is checked."""
+    return sorted({type(w).__name__ for w in (window, *window.findChildren(QWidget))
+                   if any(w.palette().color(role).name().lower() != text.lower() for role in TEXT_ROLES)
+                   or (every_background or w is window)
+                   and w.palette().color(QPalette.ColorRole.Window).name().lower() != background.lower()})
+
+
+real_palette, real_dark = app.palette(), o._dark
+for dark in (True, False):
+    app.setPalette(o.chrono_palette(not dark))  # Qt in the other theme, as on a desktop of the other theme
+    o.set_theme(dark)
+    theme = "dark" if dark else "light"
+    about, chrono = (o.ABOUT_DARK, o.CHRONO_DARK) if dark else (o.ABOUT_LIGHT, o.CHRONO_LIGHT)
+    box = o.AboutBox(a.updater, {}, lambda: None)
+    box.answer.setText("You have the newest version.")
+    box.show()
+    spin(50)
+    wrong = wrong_colours(box, about["text"], about["window"], every_background=False)
+    image = box.grab().toImage()
+    corner = box.answer.mapTo(box, box.answer.rect().topLeft())
+    drawn = {image.pixelColor(x, y).name().lower() for x in range(corner.x(), corner.x() + box.answer.width())
+             for y in range(corner.y(), corner.y() + box.answer.height())}
+    check(f"{theme}: every part of the About box in our colours ({wrong})", not wrong)
+    check(f"{theme}: the About box's answer is drawn in our text colour", about["text"].lower() in drawn)
+    box.close()
+    window = o.UpdateWindow(a.updater)
+    wrong = wrong_colours(window, chrono["WindowText"], chrono["Window"])
+    check(f"{theme}: every part of the update window in our colours ({wrong})", not wrong)
+    window.deleteLater()
+    dialog = a.address_dialog()
+    dialog.show()
+    spin(50)
+    wrong = wrong_colours(dialog, chrono["WindowText"], chrono["Window"])
+    check(f"{theme}: every part of the address dialog in our colours ({wrong})", not wrong)
+    check(f"{theme}: no desktop icons on the address dialog's buttons",
+          all(button.icon().isNull() for button in dialog.findChildren(o.QPushButton)))
+    dialog.reject()
+    dialog.deleteLater()
+app.setPalette(real_palette)
+o.set_theme(real_dark)
 
 # --- Restart and Quit end the app, also with the remote window and a dialog open --------------------
 ended = []

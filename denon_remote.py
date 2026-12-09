@@ -41,9 +41,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.47"
+__version__ = "denon_remote.py 1.0.48"
 
 # --- Version history ----------------------------------------------------
+# v1.0.48: Every part of the About box, the update window and the address dialog takes our theme's colours, never
+#          Qt's (Qt follows the desktop: a light desktop drew black text in the dark About box); no desktop icons
+#          on their buttons
 # v1.0.47: The DENON logo (art/models/denon.svg) in the theme's dim text colour when the model has no photo
 # v1.0.46: A photo of the recognised receiver from art/models/ beside the model name, found by the model's number
 # v1.0.45: The application icon is art/denon-remote.svg (G-51), also in the window and the About box; the tray keeps its theme icons
@@ -2064,13 +2067,23 @@ def chrono_look(window: QWidget):
         fusion.setParent(window)
     for widget in (window, *window.findChildren(QWidget)):
         widget.setStyle(fusion)  # a style is not passed on to the children
-    window.setPalette(chrono_palette(_dark))
+    our_colours(window, chrono_palette(_dark))
+    for box in window.findChildren(QDialogButtonBox):  # the desktop's icons follow the desktop, not our theme
+        for button in box.buttons():
+            button.setIcon(QIcon())
     font = QFont(QApplication.font())
     if font.pointSizeF() > 0:
         font.setPointSizeF(font.pointSizeF() * _scale)
     else:  # a system font given in pixels
         font.setPixelSize(max(1, round(font.pixelSize() * _scale)))
     window.setFont(font)
+
+
+def our_colours(window: QWidget, palette: QPalette):
+    """Our theme's colours on the window and on each of its parts by name: a part never takes Qt's colours, which
+    follow the desktop (a light desktop gave black text in the dark theme)."""
+    for widget in (window, *window.findChildren(QWidget)):
+        widget.setPalette(palette)
 
 
 def link(address: str, text: str) -> str:
@@ -2581,7 +2594,7 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none
                           ("ButtonText", "text"), ("Highlight", "selection"), ("HighlightedText", "selected"),
                           ("Link", "link")):
             palette.setColor(getattr(QPalette.ColorRole, role), QColor(c[key]))
-        self.setPalette(palette)
+        our_colours(self, palette)
         font = QFont(QApplication.font())
         font.setPointSizeF(11 * _scale)
         for widget in (self, *self.findChildren(QWidget)):  # each part: a polished part keeps its old font
