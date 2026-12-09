@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # --- Version ------------------------------------------------------------
-# package-check.sh 1.0.46
+# package-check.sh 1.0.47
 # --- Version history ----------------------------------------------------
+# v1.0.47: The logo for models without a photo must be in the program folder
 # v1.0.46: The receiver photos must be in the program folder
 # v1.0.43: The Noto Sans fonts must be in the program folder
 # v1.0.34: Initial: the About box shows the licence, so the program folder must hold LICENSE
@@ -18,4 +19,6 @@ done
 echo "package-check: the Noto Sans fonts are in the program folder."
 PHOTO=/opt/denon-remote/art/models/AVC-X3900H.png
 [[ -s "$PHOTO" ]] || { echo "$PHOTO is missing: the window would show no receiver photo." >&2; exit 1; }
-echo "package-check: the receiver photos are in the program folder."
+LOGO=/opt/denon-remote/art/models/denon.svg
+[[ -s "$LOGO" ]] || { echo "$LOGO is missing: a model without a photo would show no logo." >&2; exit 1; }
+echo "package-check: the receiver photos and the logo are in the program folder."

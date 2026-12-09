@@ -25,7 +25,7 @@ from pathlib import Path
 from PySide6.QtCore import (QByteArray, QCoreApplication, QDir, QEvent, QEventLoop, QLockFile, QObject, QPoint,
                           QProcess, QRectF, QSize, QStandardPaths, Qt, QTimer, QUrl, ClassInfo, Signal, Slot)
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication,
-                         QIcon, QKeySequence, QPainter, QPalette, QPixmap, QShortcut, QTextCursor)
+                         QIcon, QKeySequence, QPainter, QPalette, QPixmap, QRegion, QShortcut, QTextCursor)
 from PySide6.QtNetwork import (QAbstractSocket, QHostAddress, QLocalServer, QLocalSocket, QNetworkAccessManager,
                              QNetworkReply, QNetworkRequest, QTcpSocket, QUdpSocket)
 from PySide6.QtSvg import QSvgRenderer
@@ -41,9 +41,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.46"
+__version__ = "denon_remote.py 1.0.47"
 
 # --- Version history ----------------------------------------------------
+# v1.0.47: The DENON logo (art/models/denon.svg) in the theme's dim text colour when the model has no photo
 # v1.0.46: A photo of the recognised receiver from art/models/ beside the model name, found by the model's number
 # v1.0.45: The application icon is art/denon-remote.svg (G-51), also in the window and the About box; the tray keeps its theme icons
 # v1.0.43: Noto Sans from the fonts folder is the font of the whole app
@@ -110,6 +111,7 @@ RUN_NAME = "Denon Remote"
 FONTS = Path(__file__).resolve().parent / "fonts"  # Noto Sans, the font of every chrono program
 ART = Path(__file__).resolve().parent / "art"  # the start menu icon (denon-remote.svg) is the packages' business
 MODELS = ART / "models"  # a front photo per receiver model, named after the model (not in git)
+LOGO = MODELS / "denon.svg"  # shown when the receiver's model has no photo
 # Windows: the taskbar, and the tray on it, has its own theme ("Windows mode"), apart from the apps' ("app mode").
 PERSONALIZE_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 
@@ -1031,6 +1033,30 @@ def svg_pixmap(name: str, color: str, size: int) -> QPixmap:
     return pixmap
 
 
+def logo_pixmap(size: QSize, color: str, ratio: float) -> QPixmap:
+    """The logo's drawing (not the empty canvas around it) in one colour, as large as fits size with its proportions
+    kept, sharp at the screen's pixel ratio. Empty when the file is missing or broken."""
+    renderer = QSvgRenderer(str(LOGO))
+    if not renderer.isValid():
+        return QPixmap()
+    canvas = QPixmap(1024, 1024)  # large, so the drawing stays sharp after the crop
+    canvas.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(canvas)
+    renderer.render(painter)
+    painter.end()
+    drawn = QRegion(canvas.mask()).boundingRect()
+    if drawn.isEmpty():
+        return QPixmap()
+    logo = canvas.copy(drawn).scaled(size * ratio, Qt.AspectRatioMode.KeepAspectRatio,
+                                     Qt.TransformationMode.SmoothTransformation)
+    painter = QPainter(logo)  # every drawn pixel takes the colour, its transparency stays
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+    painter.fillRect(logo.rect(), QColor(color))
+    painter.end()
+    logo.setDevicePixelRatio(ratio)
+    return logo
+
+
 def mode_dot(on: bool) -> QIcon:
     """The small dot before the active sound mode (white, black in the light theme); an empty one of the same size
     keeps the other names in line."""
@@ -1519,11 +1545,14 @@ class RemoteWindow(QWidget):
         menu.popup(self.zone_menu_button.mapToGlobal(self.zone_menu_button.rect().topLeft()))
 
     def _show_model_photo(self, model: str):
-        """The photo of the model, as high as its place and centred in it; empty without a model or a photo."""
+        """The photo of the model, as high as its place and centred in it; the logo in the theme's dim text colour
+        for a model without a photo; empty while there is no model."""
         path = model_picture(model) if model else None
         photo = QPixmap(str(path)) if path else QPixmap()
-        if not photo.isNull():
-            ratio = self.model_photo.devicePixelRatioF()  # sharp on HiDPI screens
+        ratio = self.model_photo.devicePixelRatioF()  # sharp on HiDPI screens
+        if model and not path:
+            photo = logo_pixmap(self.model_photo.size(), C["text_dim"], ratio)
+        elif not photo.isNull():
             photo = photo.scaled(self.model_photo.size() * ratio, Qt.AspectRatioMode.KeepAspectRatio,
                                  Qt.TransformationMode.SmoothTransformation)
             photo.setDevicePixelRatio(ratio)

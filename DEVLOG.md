@@ -212,3 +212,11 @@ photo is found by the model number, by the owner's rules: case and punctuation d
 number do not count, the three letters in front count only between photos of the same number. `push.sh` already
 sends the whole `art` folder to the Windows twin, so `delivery.conf` needed no `TWIN_EXTRA` (it would have sent the
 folder twice).
+
+## 2026-12-09, 1.0.47: the DENON logo when the model has no photo
+
+The owner added `art/models/denon.svg` (the DENON letters in a strip across a 128 × 128 canvas, grey #808080) and
+asked for it when the model is not among the photos, looking good in both themes. The app draws the letters only
+(cropped from the canvas), as large as fit the photo's place (about 221 × 52 at 100%), recoloured to the theme's dim
+text colour (#9aa1a7 dark, #6b7177 light); a theme switch rebuilds the window and so the logo. While searching the
+place stays empty. Both builds, `install.sh` and the package check carry the file.

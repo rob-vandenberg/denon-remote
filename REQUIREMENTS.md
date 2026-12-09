@@ -58,8 +58,10 @@ What the program must do. Written from the app as it works at version 0.0.17, pl
    files in `art/models/`, named after the models (not in git; in the packages). A photo is found by the model
    number the receiver reports: case and punctuation do not count; the letters after the number (the region letter
    H) do not count; the three letters in front (AVR, AVC, DRA) count only when photos with different letters exist
-   for the same number ("X3900" and "AVR-X3900H" find `AVC-X3900H.png`). While searching, or without a photo for
-   the model, the place stays empty.
+   for the same number ("X3900" and "AVR-X3900H" find `AVC-X3900H.png`). While searching, the place stays empty.
+   A model without a photo shows the DENON logo (`art/models/denon.svg`) instead: its drawn letters, not the empty
+   canvas around them, as large as fit the place with their proportions kept, centred, in the theme's dim text
+   colour (it changes with the theme). Without the logo file the place stays empty.
 
 ## 5. Behaviour
 

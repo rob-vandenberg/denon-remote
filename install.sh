@@ -148,7 +148,7 @@ for i in $icons; do cp "$src/art/$i" "$share/art/"; done
 cp -r "$src/art/icons-dark" "$src/art/icons-light" "$share/art/"
 if [ -d "$src/art/models" ]; then  # the receiver photos; a copy from GitHub has none
     mkdir -p "$share/art/models"
-    for photo in "$src"/art/models/*.png; do [ -f "$photo" ] && cp "$photo" "$share/art/models/"; done
+    for photo in "$src"/art/models/*.png "$src/art/models/denon.svg"; do [ -f "$photo" ] && cp "$photo" "$share/art/models/"; done
 fi
 cp "$src/art/denon-remote.svg" "$icon"
 

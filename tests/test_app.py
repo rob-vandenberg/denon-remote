@@ -21,9 +21,10 @@ import denon_remote as o  # noqa: E402
 from fake_receiver import Fake  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_app.py 1.0.46"
+__version__ = "test_app.py 1.0.47"
 
 # --- Version history ----------------------------------------------------
+# v1.0.47: A model without a photo shows the logo in the theme's dim text colour, in both themes
 # v1.0.46: Tests finding the receiver photo by the model's number, and the photo in the window
 # v1.0.45: The window shows art/denon-remote.svg, the application icon, in both themes (G-51)
 # v0.0.33: Tests the theme button, the saved theme, following the desktop, and the icon files of both themes
@@ -114,9 +115,23 @@ check("tooltip", "SHIELD" in a.tray.icon.toolTip() and "AVC-X3900H" in a.tray.ic
 photo = w.model_photo.pixmap()
 check("the window shows the receiver's photo", (o.MODELS / "AVC-X3900H.png").is_file() and not photo.isNull()
       and photo.height() / photo.devicePixelRatio() == w.model_photo.height())
+
+
+def colours(pixmap):
+    """The colours of the fully opaque pixels of a pixmap's middle row."""
+    image = pixmap.toImage()
+    return {image.pixelColor(x, image.height() // 2).name() for x in range(image.width())
+            if image.pixelColor(x, image.height() // 2).alpha() == 255}
+
+
 s.info.model = "AVC-X9999H"
 w.rebuild()
-check("no photo for a model without one", w.model_photo.pixmap().isNull())
+logo = w.model_photo.pixmap()
+check("a model without a photo shows the logo, as wide as its place", o.LOGO.is_file() and not logo.isNull()
+      and logo.width() / logo.devicePixelRatio() == w.model_photo.width())
+check(f"the logo is in the theme's dim text colour ({colours(logo)})", colours(logo) == {o.C["text_dim"]})
+other = "#9aa1a7" if o.C["text_dim"] == "#6b7177" else "#6b7177"  # the other theme's dim text colour
+check("the logo in the other theme's colour", colours(o.logo_pixmap(o.QSize(221, 67), other, 1)) == {other})
 s.info.model = "AVC-X3900H"
 w.rebuild()
 check("mac remembered", until(lambda: o.load_config().get("mac") == "000678E95350"))
