@@ -10,7 +10,8 @@ All in `denon_remote.py`, section "connection" (decision D-001):
    the attempt is still under way, the host is an IPv4 address and the system has no complete entry for it.
 3. `ask_directly()` builds the ARP request with `arp_request()` and sends it on the network card whose network holds
    the receiver, through a raw socket. That needs CAP_NET_RAW, which `packaging/postinstall.sh` gives the program in
-   the `.deb` and `.rpm`; `packaging/extend/package-check.sh` checks it. Without it nothing is sent.
+   the `.deb` and `.rpm` as permitted only; `switch_on_network_right()` makes it effective right before sending, and
+   `packaging/extend/package-check.sh` checks that the program holds it. Without it nothing is sent.
 4. With that right Linux ignores library paths relative to the program, so `packaging/build_in_container.sh` makes
    every library path of the program folder a full path under `/opt/denon-remote`. The folder therefore runs only
    from there, as installed by the packages.

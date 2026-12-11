@@ -239,3 +239,11 @@ receiver's card address is answered at once. The app now remembers that card add
 CAP_NET_RAW: the packages give it to the program (`packaging/postinstall.sh`). With the right the first build crashed
 (Linux's secure mode ignores `$ORIGIN` library paths and loaded the system's Python and Qt), so the build makes every
 library path a full path under `/opt/denon-remote`. Decision D-001; tests in `tests/test_direct_question.py`.
+
+## 2026-12-11, 1.0.50: the program starts also where the network right is not available
+
+`build.sh` stopped 1.0.49 in its Ubuntu test container: the program, holding CAP_NET_RAW as effective, could not
+even be started there (exit 126), because Linux refuses to start a program whose effective right the environment does
+not allow. The packages now give the right as permitted only (`cap_net_raw+p`), and the app makes it effective itself
+right before it asks the receiver directly (`switch_on_network_right()`, through `ctypes`). 1.0.49 is tagged and
+pushed but was never released.

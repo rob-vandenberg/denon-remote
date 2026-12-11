@@ -16,9 +16,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import denon_remote as o  # noqa: E402
 
 # --- Version ------------------------------------------------------------
-__version__ = "test_direct_question.py 1.0.49"
+__version__ = "test_direct_question.py 1.0.50"
 
 # --- Version history ----------------------------------------------------
+# v1.0.50: Switching the network right on fails quietly when the program does not hold it
 # v1.0.49: Initial: the card address from the system's table, the direct question, when it is sent
 
 app = QApplication([])
@@ -103,6 +104,13 @@ try:
 except Exception as error:  # noqa: BLE001
     ok, result = False, error
 check(f"without the network right nothing is sent and nothing breaks ({result})", ok)
+
+try:
+    switched = fresh.switch_on_network_right()
+    ok = switched is False or os.geteuid() == 0  # a normal user's Python holds no network right to switch on
+except Exception as error:  # noqa: BLE001
+    ok, switched = False, error
+check(f"switching on a network right the program does not hold fails quietly ({switched})", ok)
 
 print("\nALL OK" if not fails else f"\n{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

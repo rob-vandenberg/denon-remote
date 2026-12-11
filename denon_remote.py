@@ -6,6 +6,7 @@ Inputs, their names, zones and the volume limit come from the receiver itself.
 """
 import argparse
 import atexit
+import ctypes
 import getpass
 import hashlib
 import json
@@ -42,9 +43,11 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.49"
+__version__ = "denon_remote.py 1.0.50"
 
 # --- Version history ----------------------------------------------------
+# v1.0.50: The packages give the network right as permitted only, so Linux starts the program also where the right
+#          is not available; the app switches it on itself just before it asks the receiver directly
 # v1.0.49: Linux: the app remembers the receiver's network card address and, when the system has not found the
 #          receiver yet, asks it directly at that address (receivers that ignore the system's broadcast lookup are
 #          reachable at once after a restart); needs the network right the packages give the program
@@ -334,6 +337,33 @@ def arp_request(own_card: str, own_ip: str, card: str, ip: str) -> bytes:
             + own + socket.inet_aton(own_ip) + bytes(6) + socket.inet_aton(ip))
 
 
+CAP_NET_RAW = 13
+
+
+class _CapHeader(ctypes.Structure):
+    _fields_ = [("version", ctypes.c_uint32), ("pid", ctypes.c_int)]
+
+
+class _CapData(ctypes.Structure):
+    _fields_ = [("effective", ctypes.c_uint32), ("permitted", ctypes.c_uint32), ("inheritable", ctypes.c_uint32)]
+
+
+def switch_on_network_right() -> bool:
+    """Linux: make the network right CAP_NET_RAW effective when the program holds it as permitted.
+
+    The packages give it as permitted only (setcap cap_net_raw+p): with an effective right Linux refuses to start the
+    program wherever that right is not available, with a permitted one it always starts it."""
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        header, data = _CapHeader(0x20080522, 0), (_CapData * 2)()  # version 3 of the kernel's capability calls
+        if libc.capget(ctypes.byref(header), data) != 0 or not data[0].permitted & (1 << CAP_NET_RAW):
+            return False
+        data[0].effective |= 1 << CAP_NET_RAW
+        return libc.capset(ctypes.byref(header), data) == 0
+    except (OSError, AttributeError):
+        return False
+
+
 def ask_directly(ip: str, card: str) -> bool:
     """Linux: send the direct question to the receiver's card, on the network card whose network holds ip.
 
@@ -342,6 +372,7 @@ def ask_directly(ip: str, card: str) -> bool:
     once. Needs the network right CAP_NET_RAW, which the packages give the program; without it nothing is sent."""
     if not LINUX or not card:
         return False
+    switch_on_network_right()
     target = QHostAddress(ip)
     for interface in QNetworkInterface.allInterfaces():
         own_card = interface.hardwareAddress()
