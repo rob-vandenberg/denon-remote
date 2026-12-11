@@ -228,3 +228,14 @@ dark About box. Cause: the dialogs set our palette on the window only; the About
 palette from reaching its parts, so plain lines took Qt's colours, which follow the desktop. Now every part of the
 About box, the update window and the address dialog gets our theme's palette by name, and the dialogs' buttons carry
 no desktop icons. `tests/test_update.py` checks it with Qt's colours set to the other theme.
+
+## 2026-12-11, 1.0.49: the receiver is found at once after a restart (Linux)
+
+After a restart of the computer the app could not reach the receiver for one to several minutes. Measured: the
+receiver answers no broadcast ARP lookup (nor SSDP or mDNS), on or in standby, from wired and Wi-Fi machines alike; a
+computer finds it only when the receiver itself checks its entry for that computer. A lookup sent straight to the
+receiver's card address is answered at once. The app now remembers that card address (`card` in the settings) and,
+0.3 s after a connection attempt while the system has not found the receiver, sends that direct lookup. It needs
+CAP_NET_RAW: the packages give it to the program (`packaging/postinstall.sh`). With the right the first build crashed
+(Linux's secure mode ignores `$ORIGIN` library paths and loaded the system's Python and Qt), so the build makes every
+library path a full path under `/opt/denon-remote`. Decision D-001; tests in `tests/test_direct_question.py`.

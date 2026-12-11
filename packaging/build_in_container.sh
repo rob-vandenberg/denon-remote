@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # --- Version ------------------------------------------------------------
-# build_in_container.sh 1.0.47
+# build_in_container.sh 1.0.49
 # --- Version history ----------------------------------------------------
+# v1.0.49: Library paths become full paths under /opt/denon-remote, so the program runs with its network right
 # v1.0.47: The logo for models without a photo (art/models/denon.svg) goes into the program folder
 # v1.0.46: The receiver photos (art/models/*.png) go into the program folder; the WebP originals do not
 # v1.0.45: The application icon is art/denon-remote.svg (G-51), also in the window and the About box; the tray keeps its theme icons
@@ -65,3 +66,22 @@ done
 for font in NotoSans-Regular.ttf NotoSans-Bold.ttf OFL.txt; do
     [[ -f /out/denon-remote.dist/fonts/$font ]] || { echo "fonts/$font is missing from the program folder." >&2; exit 1; }
 done
+
+# The packages give the program the network right CAP_NET_RAW (postinstall.sh, decision D-001). A program with such a
+# right runs in Linux's secure mode, which ignores library paths relative to the program ($ORIGIN): the program would
+# load the system's Python and Qt instead of its own and crash. So every library path becomes the full path where the
+# packages install the program folder, /opt/denon-remote.
+INSTALLED=/opt/denon-remote
+rewritten=0
+while IFS= read -r -d "" file; do
+    head -c4 "$file" | grep -q ELF || continue
+    path=$(patchelf --print-rpath "$file" 2>/dev/null) || continue
+    [[ "$path" == *'$ORIGIN'* ]] || continue
+    folder=$(dirname "$file")
+    patchelf --set-rpath "${path//\$ORIGIN/$INSTALLED${folder#/out/denon-remote.dist}}" "$file"
+    rewritten=$((rewritten + 1))
+done < <(find /out/denon-remote.dist -type f -print0)
+[[ $rewritten -gt 0 ]] || { echo "No library path was made absolute: the program would crash with its network right." >&2; exit 1; }
+grep -q '\$ORIGIN' <(patchelf --print-rpath /out/denon-remote.dist/denon-remote) \
+    && { echo "The program still finds its libraries relative to itself." >&2; exit 1; }
+echo "Library paths made absolute ($INSTALLED) in $rewritten files."

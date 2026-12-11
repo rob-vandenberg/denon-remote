@@ -1,6 +1,7 @@
 # --- Version ------------------------------------------------------------
-# nfpm.yaml 0.0.27
+# nfpm.yaml 1.0.49
 # --- Version history ----------------------------------------------------
+# v1.0.49: After the install, postinstall.sh gives the program the network right CAP_NET_RAW (needs setcap)
 # v0.0.27: The menu entry and the icon are named denon-remote (was denonremote)
 # v0.0.21: Initial: the .deb and .rpm of Denon Remote, made by packaging/package_linux.sh
 #
@@ -22,6 +23,9 @@ description: |
 vendor: Denon Remote
 homepage: https://github.com/rob-vandenberg/denon-remote
 license: AGPL-3.0-only
+
+scripts:
+  postinstall: packaging/postinstall.sh
 
 contents:
   - src: build/linux/denon-remote.dist
@@ -68,6 +72,7 @@ overrides:
       - libwayland-cursor0
       - libwayland-egl1
       - libglib2.0-0 | libglib2.0-0t64
+      - libcap2-bin
   rpm:
     depends:
       - libgssapi_krb5.so.2()(64bit)
@@ -96,3 +101,4 @@ overrides:
       - libwayland-cursor.so.0()(64bit)
       - libwayland-egl.so.1()(64bit)
       - libglib-2.0.so.0()(64bit)
+      - (/usr/sbin/setcap or /usr/bin/setcap)

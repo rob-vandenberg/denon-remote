@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -27,7 +28,7 @@ from PySide6.QtCore import (QByteArray, QCoreApplication, QDir, QEvent, QEventLo
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication,
                          QIcon, QKeySequence, QPainter, QPalette, QPixmap, QRegion, QShortcut, QTextCursor)
 from PySide6.QtNetwork import (QAbstractSocket, QHostAddress, QLocalServer, QLocalSocket, QNetworkAccessManager,
-                             QNetworkReply, QNetworkRequest, QTcpSocket, QUdpSocket)
+                             QNetworkInterface, QNetworkReply, QNetworkRequest, QTcpSocket, QUdpSocket)
 from PySide6.QtSvg import QSvgRenderer
 LINUX = sys.platform.startswith("linux")
 WINDOWS = sys.platform == "win32"
@@ -41,9 +42,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.48"
+__version__ = "denon_remote.py 1.0.49"
 
 # --- Version history ----------------------------------------------------
+# v1.0.49: Linux: the app remembers the receiver's network card address and, when the system has not found the
+#          receiver yet, asks it directly at that address (receivers that ignore the system's broadcast lookup are
+#          reachable at once after a restart); needs the network right the packages give the program
 # v1.0.48: Every part of the About box, the update window and the address dialog takes our theme's colours, never
 #          Qt's (Qt follows the desktop: a light desktop drew black text in the dark About box); no desktop icons
 #          on their buttons
@@ -119,6 +123,7 @@ LOGO = MODELS / "denon.svg"  # shown when the receiver's model has no photo
 PERSONALIZE_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 
 RECONNECT_MS = 5000
+ASK_DIRECTLY_MS = 300    # after an attempt starts: ask the receiver's card directly when the system has not found it
 POLL_MS = 30000          # the receiver pushes changes; this only proves the link is alive
 SILENCE_LIMIT_POLLS = 3  # polls without any reply before the link is declared dead
 SEND_GAP_MS = 60         # Denon wants a pause between commands
@@ -295,6 +300,65 @@ def fetch_device_info(network: QNetworkAccessManager, host: str, done):
     reply.finished.connect(finished)
 
 
+ARP_TABLE = Path("/proc/net/arp")
+ARP_COMPLETE = 0x2  # the flag of an entry whose card address is known
+
+
+def card_address(host: str, table: str) -> str:
+    """The card address the system's table (the text of /proc/net/arp) holds for host, as "02:00:00:00:00:51";
+    "" when the table has no complete entry for it."""
+    for line in table.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 4 and parts[0] == host:
+            try:
+                complete = int(parts[2], 16) & ARP_COMPLETE
+            except ValueError:
+                continue
+            if complete and parts[3] != "00:00:00:00:00:00":
+                return parts[3].upper()
+    return ""
+
+
+def read_arp_table() -> str:
+    try:
+        return ARP_TABLE.read_text()
+    except OSError:
+        return ""
+
+
+def arp_request(own_card: str, own_ip: str, card: str, ip: str) -> bytes:
+    """An Ethernet frame that asks the card `card` directly: who has `ip`? Tell `own_ip` at `own_card`."""
+    own, target = bytes.fromhex(own_card.replace(":", "")), bytes.fromhex(card.replace(":", ""))
+    return (target + own + b"\x08\x06"                       # to the card itself, not to everyone; type ARP
+            + bytes.fromhex("0001" "0800" "06" "04" "0001")  # Ethernet, IPv4, address sizes, request
+            + own + socket.inet_aton(own_ip) + bytes(6) + socket.inet_aton(ip))
+
+
+def ask_directly(ip: str, card: str) -> bool:
+    """Linux: send the direct question to the receiver's card, on the network card whose network holds ip.
+
+    Some receivers ignore the system's broadcast lookup, so after a restart no connection gets through until the
+    receiver happens to contact this computer; their answer to the direct question fills the system's table at
+    once. Needs the network right CAP_NET_RAW, which the packages give the program; without it nothing is sent."""
+    if not LINUX or not card:
+        return False
+    target = QHostAddress(ip)
+    for interface in QNetworkInterface.allInterfaces():
+        own_card = interface.hardwareAddress()
+        for entry in interface.addressEntries():
+            own = entry.ip()
+            if (own.protocol() == QAbstractSocket.NetworkLayerProtocol.IPv4Protocol and len(own_card) == 17
+                    and target.isInSubnet(own, entry.prefixLength())):
+                try:
+                    with socket.socket(socket.AF_PACKET, socket.SOCK_RAW) as raw:
+                        raw.bind((interface.name(), 0))
+                        raw.send(arp_request(own_card, own.toString(), card, ip))
+                    return True
+                except (OSError, ValueError):
+                    return False  # no network right (a copy not installed from a package), or no such card
+    return False
+
+
 class Receiver(QObject):
     """TCP link to the receiver. Reconnects on its own for as long as the app runs.
 
@@ -306,6 +370,7 @@ class Receiver(QObject):
     def __init__(self, host: str = "", port: int = PORT, parent=None):
         super().__init__(parent)
         self.host, self.port = host, port
+        self.card = ""  # the receiver's network card address, for the direct question (ask_directly)
         self.online = False
         self.silent_polls = 0
         self.parser = LineParser()
@@ -321,6 +386,18 @@ class Receiver(QObject):
         self.poll.timeout.connect(self._on_poll)
         self.pacer = QTimer(self, singleShot=True, interval=SEND_GAP_MS)
         self.pacer.timeout.connect(self._send_next)
+        # The system answers an attempt's lookup only from an open entry, which the attempt itself opens, so the
+        # direct question follows the start of the attempt.
+        self.ask = QTimer(self, singleShot=True, interval=ASK_DIRECTLY_MS)
+        self.ask.timeout.connect(self._ask_directly)
+
+    def _ask_directly(self) -> bool:
+        """Ask the receiver's card directly when the system has not found the receiver (only for an IP address)."""
+        if (self.online or not self.card or self.socket.state() != QAbstractSocket.SocketState.ConnectingState
+                or QHostAddress(self.host).protocol() != QAbstractSocket.NetworkLayerProtocol.IPv4Protocol
+                or card_address(self.host, read_arp_table())):
+            return False
+        return ask_directly(self.host, self.card)
 
     def set_host(self, host: str):
         if host == self.host and self.online:
@@ -334,6 +411,8 @@ class Receiver(QObject):
         if self.host and self.socket.state() == QAbstractSocket.SocketState.UnconnectedState:
             self.parser = LineParser()
             self.socket.connectToHost(self.host, self.port)
+            if LINUX and self.card:
+                self.ask.start()
 
     def reconnect(self):
         self.socket.abort()
@@ -2730,6 +2809,7 @@ class App(QObject):
         self.config = load_config()
         pinned = bool(host)
         self.receiver = Receiver(host or self.config.get("host", ""), port, self)
+        self.receiver.card = self.config.get("card", "")
         self.state = State(self.receiver, self)
         self.state.device_info.connect(self._remember_device)
         set_size(valid_size(self.config.get("size")))
@@ -2793,6 +2873,11 @@ class App(QObject):
                 changed = True
         if self.config.get("host") != self.receiver.host:
             self.config["host"] = self.receiver.host
+            changed = True
+        # The card the receiver answers from (the info page's MAC address can be another card of the receiver).
+        card = card_address(self.receiver.host, read_arp_table()) if LINUX else ""
+        if card and self.config.get("card") != card:
+            self.config["card"] = self.receiver.card = card
             changed = True
         if changed:
             save_config(self.config)
@@ -2880,6 +2965,8 @@ class App(QObject):
         if ok and host:
             self.config.pop("mac", None)  # a manual choice replaces the remembered receiver
             self.config.pop("model", None)
+            self.config.pop("card", None)
+            self.receiver.card = ""
             self._use_host(host)
 
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # --- Version ------------------------------------------------------------
-# package-check.sh 1.0.47
+# package-check.sh 1.0.49
 # --- Version history ----------------------------------------------------
+# v1.0.49: The program must have the network right CAP_NET_RAW, given by the package's postinstall.sh
 # v1.0.47: The logo for models without a photo must be in the program folder
 # v1.0.46: The receiver photos must be in the program folder
 # v1.0.43: The Noto Sans fonts must be in the program folder
@@ -22,3 +23,7 @@ PHOTO=/opt/denon-remote/art/models/AVC-X3900H.png
 LOGO=/opt/denon-remote/art/models/denon.svg
 [[ -s "$LOGO" ]] || { echo "$LOGO is missing: a model without a photo would show no logo." >&2; exit 1; }
 echo "package-check: the receiver photos and the logo are in the program folder."
+GETCAP=$(command -v getcap || echo /usr/sbin/getcap)
+"$GETCAP" /opt/denon-remote/denon-remote | grep -q cap_net_raw \
+    || { echo "/opt/denon-remote/denon-remote lacks the network right: the receiver may not be found after a restart." >&2; exit 1; }
+echo "package-check: the program has the network right CAP_NET_RAW."
