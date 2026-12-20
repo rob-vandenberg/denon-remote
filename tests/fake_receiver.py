@@ -133,7 +133,7 @@ class Fake:
         elif m.startswith("MS"):
             code = m[2:]
             if code in self.ignore or code.startswith("DOLBY"):
-                return  # like the real one: no direct command for the Dolby variants
+                return  # like the real one with this signal: its Dolby entries are reached by steps
             if code != "GAME":
                 self.in_game = False
             if code in ("LEFT", "RIGHT"):

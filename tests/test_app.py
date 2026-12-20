@@ -275,6 +275,14 @@ s.select_mode_option("AURO Surround")
 check("falls back to steps when a direct command is refused", until(lambda: w.active_mode() == "AURO Surround" and s._mode_target is None, 15000)
       and [m for m in f.commands if m.startswith("MS")] == ["MSAURO2DSURR", "MSRIGHT", "MSRIGHT"])
 f.ignore = set()
+f.received.clear()
+s.mode_options = options + ["Dolby Surround"]
+s.select_mode_option("Dolby Surround")
+check("direct command for Dolby Surround", until(lambda: "MSDOLBY DIGITAL" in f.commands)
+      and [m for m in f.commands if m.startswith("MS")][0] == "MSDOLBY DIGITAL")
+s._mode_target = None
+s._mode_timer.stop()
+s.mode_options = options
 spin(o.LIST_QUERY_MS + 400)
 s.select_mode_option("Nonexistent mode")
 check("unknown entry ignored", s._mode_target is None)

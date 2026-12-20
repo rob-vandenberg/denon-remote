@@ -247,3 +247,11 @@ even be started there (exit 126), because Linux refuses to start a program whose
 not allow. The packages now give the right as permitted only (`cap_net_raw+p`), and the app makes it effective itself
 right before it asks the receiver directly (`switch_on_network_right()`, through `ctypes`). 1.0.49 is tagged and
 pushed but was never released.
+
+## 2026-12-20, 1.0.51: Dolby Surround is selected with its own command
+
+Tested on the AVC-X3900H with a stereo signal: `MSDOLBY DIGITAL` switches straight to Dolby Surround (reported as
+`MSDOLBY AUDIO-DSUR`). Without effect: `MSDOLBY SURROUND`, `MSDOLBY AUDIO-DSUR`, `MSVIRTUAL`, `MSVIRTUAL:X`,
+`MSVIRTUAL X`, `MSDTS VIRTUAL:X`, `MSDTS:X`. DTS Virtual:X is reported as `MSVIRTUAL:X` but accepts no command, so
+it stays reached by stepping, as do the Dolby entries of other signals ("Dolby Atmos/DSurr" with Dolby Digital Plus,
+not tested). `MODE_COMMANDS` holds "Dolby Surround": "DOLBY DIGITAL".

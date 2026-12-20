@@ -43,9 +43,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QD
                              QStyleOptionSlider, QSystemTrayIcon, QToolButton, QVBoxLayout, QWidget)
 
 # --- Version ------------------------------------------------------------
-__version__ = "denon_remote.py 1.0.50"
+__version__ = "denon_remote.py 1.0.51"
 
 # --- Version history ----------------------------------------------------
+# v1.0.51: Dolby Surround is selected with its direct command (MSDOLBY DIGITAL) instead of by stepping
 # v1.0.50: The packages give the network right as permitted only, so Linux starts the program also where the right
 #          is not available; the app switches it on itself just before it asks the receiver directly
 # v1.0.49: Linux: the app remembers the receiver's network card address and, when the system has not found the
@@ -152,10 +153,11 @@ SOUND_MODES = [("Movie", "MOVIE"), ("Music", "MUSIC"), ("Game", "GAME"), ("Direc
                ("Pure Direct", "PURE DIRECT"), ("Stereo", "STEREO"), ("Multi Ch Stereo", "MCH STEREO"),
                ("Auto", "AUTO")]
 # Entries of the receiver's own sound mode list that have a direct command (tested on an
-# AVC-X3900H). Everything else, such as the Dolby variants, is reached by stepping through
-# the list with MSLEFT/MSRIGHT, which is also the fallback when a direct command lands elsewhere.
+# AVC-X3900H; Dolby Surround with a stereo signal). Everything else, such as DTS Virtual:X and the
+# other Dolby variants, is reached by stepping through the list with MSLEFT/MSRIGHT, which is also
+# the fallback when a direct command lands elsewhere.
 MODE_COMMANDS = {
-    "Stereo": "STEREO", "Multi Ch Stereo": "MCH STEREO", "Mono Movie": "MONO MOVIE",
+    "Stereo": "STEREO", "Dolby Surround": "DOLBY DIGITAL", "Multi Ch Stereo": "MCH STEREO", "Mono Movie": "MONO MOVIE",
     "AURO Surround": "AURO2DSURR", "DTS Neural:X": "DTS SURROUND", "Direct": "DIRECT",
     "Pure Direct": "PURE DIRECT",
 }
