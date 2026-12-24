@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Denon Remote, a system tray remote control for Denon AV receivers.
+// Copyright (C) 2026 Rob Vandenberg <RobVandenberg64@gmail.com>
+
+#include "core/app_info.h"
+#include "core/autostart.h"
+#include "program_test.h"
+#include "ui/flyouts.h"
+#include "ui/icons.h"
+#include "ui/theme.h"
+#include "ui/volume_slider.h"
+
+#include <QJsonArray>
+#include <QMenu>
+
+// --- Version ------------------------------------------------------------
+// test_window_look.cpp 2.0.52
+
+// --- Version history ----------------------------------------------------
+// v2.0.52: Initial release in C++, converted from the Python version 1.0.51
+
+// The interface size, the themes, the icons, the window position and "Start at login" in the tray menu.
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+bool sameImage(const QIcon &one, const QIcon &other)
+{
+    return one.pixmap(22, 22).toImage() == other.pixmap(22, 22).toImage();
+}
+
+} // namespace
+
+class TestWindowLook : public ProgramTest
+{
+    Q_OBJECT
+
+private slots:
+    void init() { startProgram(); }
+    void cleanup() { stopProgram(); }
+
+    void interfaceSize();
+    void savedSizeAndTheme();
+    void themeButton();
+    void followsTheDesktop();
+    void trayIcon();
+    void everyIconInBothThemes();
+    void positionIsStored();
+    void positionOfAnOpenWindow();
+    void closingHides();
+    void trayClick();
+    void startAtLogin();
+
+private:
+    bool allPartsShown();
+};
+
+bool TestWindowLook::allPartsShown()
+{
+    const QList<QWidget *> widgets = window().findChildren<QWidget *>(Qt::FindDirectChildrenOnly);
+    return std::none_of(widgets.cbegin(), widgets.cend(),
+                        [](const QWidget *part) { return !part->isWindow() && part->isHidden(); });
+}
+
+void TestWindowLook::interfaceSize()
+{
+    QCOMPARE(window().size(), QSize(680, 688));
+    window().openSize();
+    QVERIFY(parts().sizeFlyout->isVisible());
+    QCOMPARE(parts().sizeFlyout->slider->minimum() * 5, 50);
+    QCOMPARE(parts().sizeFlyout->slider->maximum() * 5, 200);
+    parts().sizeFlyout->slider->setSliderDown(true);
+    parts().sizeFlyout->slider->setValue(30);
+    QCoreApplication::processEvents();
+    QCOMPARE(parts().sizeFlyout->label->text(), u"150%"_s);  // a drag only shows the percentage
+    QCOMPARE(window().width(), 680);
+    parts().sizeFlyout->slider->setSliderDown(false);
+    QTRY_COMPARE(window().size(), QSize(1020, 1032));
+    QCOMPARE(Config::load().values["size"_L1].toInt(), 150);
+    QVERIFY(parts().sizeFlyout->isVisible() && allPartsShown());
+    QTest::keyClick(&window(), Qt::Key_Right);
+    QTRY_COMPARE(window().width(), 1054);
+    QTest::keyClick(&window(), Qt::Key_Left);
+    QTRY_COMPARE(window().width(), 1020);
+    QTest::keyClick(&window(), Qt::Key_Escape);
+    QVERIFY(!parts().sizeFlyout->isVisible());
+    window().openSize();
+    parts().sizeFlyout->slider->setValue(20);  // a wheel notch applies at once
+    QTRY_COMPARE(window().size(), QSize(680, 688));
+    // A press on the track, a drag from there, and the release: only the release changes the window.
+    QSlider *slider = parts().sizeFlyout->slider;
+    const QPoint middle = slider->rect().center();
+    QTest::mousePress(slider, Qt::LeftButton, {}, middle);
+    QCoreApplication::processEvents();
+    QVERIFY(slider->value() > 20 && slider->isSliderDown());
+    QCOMPARE(window().width(), 680);
+    QTest::mouseMove(slider, QPoint(slider->width() - 1, middle.y()));
+    QCOMPARE(slider->value(), slider->maximum());
+    QCOMPARE(window().width(), 680);
+    QTest::mouseRelease(slider, Qt::LeftButton, {}, QPoint(slider->width() - 1, middle.y()));
+    QTRY_COMPARE(window().width(), 1360);
+    slider = parts().sizeFlyout->slider;
+    slider->setValue(20);
+    QTRY_COMPARE(window().width(), 680);
+    QVERIFY(allPartsShown());
+}
+
+void TestWindowLook::savedSizeAndTheme()
+{
+    for (const QJsonValue &bad : {QJsonValue(), QJsonValue(u"150"_s), QJsonValue(300), QJsonValue(20), QJsonValue(true)})
+        QCOMPARE(theme::validSize(bad), 100);
+    QCOMPARE(theme::validSize(72), 70);
+    QCOMPARE(theme::validTheme(u"light"_s), u"light"_s);
+    QCOMPARE(theme::validTheme(u"blue"_s), QString());
+    QCOMPARE(theme::validTheme(1), QString());
+
+    Config saved = Config::inMemory();
+    saved.values = {{u"size"_s, 150}, {u"theme"_s, u"light"_s}};
+    const Application other(saved, u"127.0.0.1"_s, fake->port(), false, InstallKind::None);
+    QCOMPARE(other.window.width(), 1020);
+    QVERIFY(!theme::isDark());
+    theme::setSize(100);
+}
+
+void TestWindowLook::themeButton()
+{
+    QVERIFY(theme::isDark());
+    const QString trayLook = program->tray.look();
+    parts().themeButton->click();
+    QVERIFY(!theme::isDark());
+    QVERIFY(window().styleSheet().contains(theme::light()[u"window"_s]));
+    QCOMPARE(parts().themeButton->toolTip(), u"Dark theme"_s);
+    QVERIFY(icons::file(u"theme"_s).contains("icons-light"_L1));
+    QCOMPARE(parts().themeButton->icon().pixmap(24, 24).toImage(),
+             icons::icon(u"theme"_s).pixmap(24, 24).toImage());
+    QCOMPARE(program->tray.look(), trayLook);  // the tray keeps the desktop's theme
+    QCOMPARE(Config::load().values["theme"_L1].toString(), u"light"_s);
+    parts().themeButton->click();
+    QVERIFY(theme::isDark());
+    QCOMPARE(Config::load().values["theme"_L1].toString(), u"dark"_s);
+    theme::desktopDarkForTests = false;
+    window().onDesktopTheme();
+    QVERIFY(theme::isDark());  // a chosen theme ignores the desktop
+}
+
+void TestWindowLook::followsTheDesktop()
+{
+    theme::desktopDarkForTests = false;
+    window().onDesktopTheme();
+    QVERIFY(!theme::isDark());
+    theme::desktopDarkForTests = true;
+    window().onDesktopTheme();
+    QVERIFY(theme::isDark());
+}
+
+void TestWindowLook::trayIcon()
+{
+    for (const bool dark : {true, false}) {
+        theme::desktopDarkForTests = dark;
+        program->tray.updateLook();
+        QCOMPARE(program->tray.look(),
+                 app::artFile(dark ? u"denon-remote-tray-dark.svg"_s : u"denon-remote-tray-light.svg"_s));
+        QVERIFY(sameImage(program->tray.icon().icon(), icons::fromFile(icons::trayIconFile(dark))));
+    }
+    QVERIFY(!sameImage(icons::fromFile(icons::trayIconFile(true)), icons::fromFile(icons::trayIconFile(false))));
+    QVERIFY(sameImage(window().windowIcon(), icons::fromFile(app::artFile(u"denon-remote.svg"_s))));
+}
+
+void TestWindowLook::everyIconInBothThemes()
+{
+    // The icons the window draws are watched for by every test; these belong to inputs the stand-in does not have.
+    for (const QString &name : {u"bluetooth"_s, u"pc"_s, u"receiver"_s, u"auxiliary"_s, u"mute"_s, u"speaker"_s}) {
+        for (const QString &folder : {u"icons-dark/"_s, u"icons-light/"_s})
+            QVERIFY2(QFile::exists(app::artFile(folder + name + u".svg"_s)), qPrintable(folder + name));
+    }
+    QCOMPARE(QDir(app::artFile(u"icons-dark"_s)).entryList(QDir::Files),
+             QDir(app::artFile(u"icons-light"_s)).entryList(QDir::Files));
+}
+
+void TestWindowLook::positionIsStored()
+{
+    program->saver.placesItself = true;  // as on X11 and Windows
+    window().move(12, 34);
+    const QPoint position = window().pos();
+    bool stored = false;
+    program->saver.capture(position, [&stored] { stored = true; });
+    QVERIFY(stored);
+    QCOMPARE(Config::load().values["window"_L1].toArray(), (QJsonArray{position.x(), position.y()}));
+    window().hide();
+    window().move(100, 100);
+    window().show();
+    QCOMPARE(window().pos(), position);
+}
+
+// Moved and left open: stored when another window takes the focus, as the menu for shutting down does.
+void TestWindowLook::positionOfAnOpenWindow()
+{
+    program->saver.placesItself = true;  // as on X11 and Windows
+    window().activateWindow();
+    QTRY_VERIFY(window().isActiveWindow());
+    window().move(56, 78);
+    QWidget other;
+    other.show();
+    other.activateWindow();
+    QTRY_COMPARE(Config::load().values["window"_L1].toArray(), (QJsonArray{56, 78}));
+}
+
+void TestWindowLook::closingHides()
+{
+    window().close();
+    QVERIFY(!window().isVisible());
+    window().bringForward();
+    QVERIFY(window().isVisible());
+    QVERIFY(!window().close());
+    window().bringForward();
+    // The Windows setup asks the program to quit: Qt says so first and then closes the windows.
+    QVERIFY(QMetaObject::invokeMethod(qApp, "aboutToQuit"));
+    QVERIFY(window().close());
+}
+
+void TestWindowLook::trayClick()
+{
+    window().activateWindow();
+    QTRY_VERIFY(window().isActiveWindow());
+    QWidget taskbar;  // takes the focus at the click, as the taskbar of Windows does
+    taskbar.show();
+    taskbar.activateWindow();
+    QTRY_VERIFY(!window().isActiveWindow());
+    program->tray.onActivated(QSystemTrayIcon::Trigger);
+    QVERIFY(!window().isVisible());
+    program->tray.onActivated(QSystemTrayIcon::Trigger);
+    QVERIFY(window().isVisible());
+    window().showMinimized();
+    program->tray.onActivated(QSystemTrayIcon::Trigger);
+    QVERIFY(window().isVisible() && !window().isMinimized());
+}
+
+void TestWindowLook::startAtLogin()
+{
+    if (app::windows)
+        QSKIP("test_core tests this on Windows, in a key of its own");
+    QAction *login = program->tray.autostartAction();
+    QVERIFY(!login->isChecked());
+    login->trigger();
+    QVERIFY(login->isChecked() && autostart::isEnabled());
+    login->trigger();
+    QVERIFY(!login->isChecked() && !autostart::isEnabled());
+    // A folder the program cannot write to leaves the tick off. The system's superuser can write everywhere.
+    const QString folder = QFileInfo(autostart::entryPath()).path();
+    QFile::setPermissions(folder, QFile::ReadOwner | QFile::ExeOwner);
+    const bool refused = !QFileInfo(folder).isWritable();
+    login->trigger();
+    QFile::setPermissions(folder, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    if (refused)
+        QVERIFY(!login->isChecked());
+    autostart::set(false);
+}
+
+DENON_REMOTE_TEST_MAIN(TestWindowLook)
+#include "test_window_look.moc"

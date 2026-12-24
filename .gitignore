@@ -1,0 +1,20 @@
+# Private, never in git (G-30)
+HANDOVER.md
+TODO.md
+PROJECT-RULES.md
+scratchpad/
+commit.sh
+push.sh
+build.sh
+release.sh
+build.bat
+release.bat
+
+# Made by a build
+dist/
+build/
+build-*/
+packaging/icons/*.ico
+
+# The receiver photos are in the packages, not in git
+art/models/

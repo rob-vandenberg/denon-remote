@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Denon Remote, a system tray remote control for Denon AV receivers.
+# Copyright (C) 2026 Rob Vandenberg <RobVandenberg64@gmail.com>
+#
+# --- Version ------------------------------------------------------------
+# nfpm.yaml 2.0.52
+#
+# --- Version history ----------------------------------------------------
+# v2.0.52: Initial release
+#
+# The .deb and the .rpm of Denon Remote, made by build.sh from the program folder the builder image made. Paths are
+# relative to the project folder. The packaging tool writes only the dependencies listed here: what Qt needs from a
+# system, in each system's own names; Qt itself is inside the package. The menu entry and the icon carry the program's
+# own id, denon-remote: Wayland matches a window to its menu entry by it.
+name: denon-remote
+arch: amd64
+platform: linux
+version: ${VERSION}
+release: 1
+section: sound
+priority: optional
+maintainer: ${PACKAGE_MAINTAINER}
+description: |
+  A system tray remote control for Denon AV receivers.
+  Power, volume, mute, inputs, sound modes, quick select and zones, all read from the receiver itself over the network.
+vendor: Rob Vandenberg
+homepage: https://github.com/rob-vandenberg/denon-remote
+license: AGPL-3.0-only
+
+scripts:
+  postinstall: packaging/postinstall.sh
+
+contents:
+  - src: build-release/denon-remote
+    dst: /opt/denon-remote
+    type: tree
+  - src: /opt/denon-remote/denon-remote
+    dst: /usr/bin/denon-remote
+    type: symlink
+  - src: packaging/denon-remote.desktop
+    dst: /usr/share/applications/denon-remote.desktop
+  - src: packaging/denon-remote.metainfo.xml
+    dst: /usr/share/metainfo/io.github.rob_vandenberg.denon_remote.metainfo.xml
+  - src: art/denon-remote.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/denon-remote.svg
+  - src: LICENSE
+    dst: /usr/share/doc/denon-remote/LICENSE
+  - src: fonts/OFL.txt
+    dst: /usr/share/doc/denon-remote/OFL.txt
+
+overrides:
+  deb:
+    depends:
+      - libgssapi-krb5-2
+      - libglib2.0-0 | libglib2.0-0t64
+      - libfontconfig1
+      - libfreetype6
+      - libdbus-1-3
+      - libgtk-3-0 | libgtk-3-0t64
+      - libegl1
+      - libopengl0
+      - libgl1
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libx11-6
+      - libx11-xcb1
+      - libxcb1
+      - libxcb-cursor0
+      - libxcb-icccm4
+      - libxcb-image0
+      - libxcb-keysyms1
+      - libxcb-randr0
+      - libxcb-render0
+      - libxcb-render-util0
+      - libxcb-shape0
+      - libxcb-shm0
+      - libxcb-sync1
+      - libxcb-xfixes0
+      - libxcb-xinput0
+      - libxcb-xkb1
+      - libxcb-util1
+      - libwayland-client0
+      - libwayland-cursor0
+      - libwayland-egl1
+      - libssl3 | libssl1.1
+      - zlib1g
+      # postinstall.sh gives the program its network right with setcap.
+      - libcap2-bin
+  rpm:
+    depends:
+      - libgssapi_krb5.so.2()(64bit)
+      - libglib-2.0.so.0()(64bit)
+      - libgthread-2.0.so.0()(64bit)
+      - libfontconfig.so.1()(64bit)
+      - libfreetype.so.6()(64bit)
+      - libdbus-1.so.3()(64bit)
+      - libgtk-3.so.0()(64bit)
+      - libEGL.so.1()(64bit)
+      - libOpenGL.so.0()(64bit)
+      - libGL.so.1()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+      - libX11.so.6()(64bit)
+      - libX11-xcb.so.1()(64bit)
+      - libxcb.so.1()(64bit)
+      - libxcb-cursor.so.0()(64bit)
+      - libxcb-icccm.so.4()(64bit)
+      - libxcb-image.so.0()(64bit)
+      - libxcb-keysyms.so.1()(64bit)
+      - libxcb-randr.so.0()(64bit)
+      - libxcb-render.so.0()(64bit)
+      - libxcb-render-util.so.0()(64bit)
+      - libxcb-shape.so.0()(64bit)
+      - libxcb-shm.so.0()(64bit)
+      - libxcb-sync.so.1()(64bit)
+      - libxcb-xfixes.so.0()(64bit)
+      - libxcb-xinput.so.0()(64bit)
+      - libxcb-xkb.so.1()(64bit)
+      - libxcb-util.so.1()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libwayland-cursor.so.0()(64bit)
+      - libwayland-egl.so.1()(64bit)
+      - libssl.so.3()(64bit)
+      - libz.so.1()(64bit)
+      # postinstall.sh gives the program its network right with setcap.
+      - (/usr/sbin/setcap or /usr/bin/setcap)

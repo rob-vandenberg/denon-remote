@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Denon Remote, a system tray remote control for Denon AV receivers.
+# Copyright (C) 2026 Rob Vandenberg <RobVandenberg64@gmail.com>
+#
+# --- Version ------------------------------------------------------------
+# Containerfile 2.0.52
+#
+# --- Version history ----------------------------------------------------
+# v2.0.52: Initial release
+#
+# The builder image of the Linux release: a deliberately old system, Ubuntu 22.04, so the packages run on
+# systems of many ages, with everything a build needs that the system does not have. Made once by build.sh,
+# and again only when this file or builder_setup.sh changes: the image's name carries a checksum of both.
+FROM docker.io/library/ubuntu:22.04
+COPY builder_setup.sh /setup/builder_setup.sh
+RUN bash /setup/builder_setup.sh

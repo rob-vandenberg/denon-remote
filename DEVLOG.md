@@ -1,0 +1,25 @@
+# Development log of Denon Remote
+
+Append-only: one entry per finished task.
+
+## 2026-12-24, 2.0.52: the program in C++
+
+The Python version 1.0.51 was converted 1-on-1 to C++20 and Qt 6: the receiver link, the state, the remote window, the
+tray, the About box, the updates, the start and the settings, the packages for Linux and Windows, and the tests. The
+windows of both versions were drawn against the same stand-in receiver, in both themes and at two sizes: they are the
+same to the pixel, but for the version number. The tests pass on Linux and on Windows, and the window's place was kept
+in a virtual KDE Wayland session. Faults of the Python version that are gone:
+
+1. On KDE Wayland a window partly left of the screen keeps its place (KDE's settings tool took "-5,10" for an option).
+2. On KDE Wayland an open About box, update window or address dialog no longer changes the remote's stored place.
+3. On Windows a left click on the tray icon hides the remote, though the click itself takes the focus from it.
+4. A left click on the tray icon brings back a minimised remote.
+5. On Windows the tray icon follows a change of the taskbar's theme alone.
+6. On openSUSE an update can be installed: its package tool refused the unsigned package.
+7. The second page shows more than twelve inputs: the wheel scrolls to the further ones.
+8. A download that loses its connection says that it did not complete, not that it was stopped.
+9. The remote's place is also kept when the computer is shut down with the window open.
+10. OK on an unchanged receiver address no longer makes the program forget the receiver.
+11. The interface size changes when the mouse button is released, also after a press on the slider's track.
+12. The Windows setup can close the program with the About box open beside the remote.
+13. The requests to GitHub no longer carry the language of the person's system.

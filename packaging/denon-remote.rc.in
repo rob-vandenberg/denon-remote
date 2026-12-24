@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// Denon Remote, a system tray remote control for Denon AV receivers.
+// Copyright (C) 2026 Rob Vandenberg <RobVandenberg64@gmail.com>
+//
+// --- Version ------------------------------------------------------------
+// denon-remote.rc.in 2.0.52
+//
+// --- Version history ----------------------------------------------------
+// v2.0.52: Initial release
+//
+// The Windows program file carries its own icon, name and version: Explorer, the Start menu and the taskbar take them
+// from the file. CMake fills in the version at every build.
+#include <winver.h>
+
+IDI_ICON1 ICON "@PROJECT_SOURCE_DIR@/packaging/icons/denon-remote.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @DENON_REMOTE_VERSION_COMMAS@
+PRODUCTVERSION @DENON_REMOTE_VERSION_COMMAS@
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "Rob Vandenberg"
+            VALUE "FileDescription", "Denon Remote"
+            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Rob Vandenberg"
+            VALUE "OriginalFilename", "denon-remote.exe"
+            VALUE "ProductName", "Denon Remote"
+            VALUE "ProductVersion", "@PROJECT_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
