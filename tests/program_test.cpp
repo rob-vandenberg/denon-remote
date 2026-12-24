@@ -11,9 +11,10 @@
 #include <QMenu>
 
 // --- Version ------------------------------------------------------------
-// program_test.cpp 2.0.52
+// program_test.cpp 2.0.53
 
 // --- Version history ----------------------------------------------------
+// v2.0.53: A large screen for every test
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 using namespace Qt::StringLiterals;
@@ -45,6 +46,7 @@ void ProgramTest::startProgram()
     QTest::failOnWarning(QRegularExpression(u"Icon missing"_s));
     QFile::remove(Config::filePath());
     theme::desktopDarkForTests = true;
+    RemoteWindow::roomForTests = QSize(4000, 4000);  // the test platform's own screen is small
     fake = std::make_unique<FakeReceiver>();
     deviceInfoPort = fake->infoPort();
     program = std::make_unique<Application>(Config::load(), u"127.0.0.1"_s, fake->port(), true, InstallKind::None);

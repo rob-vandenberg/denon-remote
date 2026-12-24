@@ -6,15 +6,17 @@
 
 #include <QObject>
 #include <QPoint>
+#include <QSize>
 #include <QTimer>
 
 #include <functional>
 #include <optional>
 
 // --- Version ------------------------------------------------------------
-// position_saver.h 2.0.52
+// position_saver.h 2.0.53
 
 // --- Version history ----------------------------------------------------
+// v2.0.53: KWin also tells how much room the screen has
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 class QWidget;
@@ -40,8 +42,12 @@ public:
     bool placesItself;    // X11 and Windows
     bool asksKWin = false;
 
-public slots:
-    void setPosition(const QString &value);  // called by the KWin script
+signals:
+    void roomKnown(const QSize &room);  // KWin told how large the window can be on its screen, without its title bar
+
+public slots:                           // called by the KWin script
+    void setPosition(const QString &value);
+    void setRoom(const QString &value);
 
 private:
     void finish();

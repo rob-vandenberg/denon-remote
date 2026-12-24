@@ -20,9 +20,10 @@
 #include <QToolButton>
 
 // --- Version ------------------------------------------------------------
-// remote_window_build.cpp 2.0.52
+// remote_window_build.cpp 2.0.53
 
 // --- Version history ----------------------------------------------------
+// v2.0.53: The window's measures stand in remote_window.h
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 // Building the parts of the remote window.
@@ -32,8 +33,8 @@ using theme::px;
 
 namespace {
 
-constexpr int windowWidth = 680;
-constexpr int windowHeight = 688;
+constexpr int windowWidth = RemoteWindow::designWidth;
+constexpr int windowHeight = RemoteWindow::designHeight;
 constexpr int navHeight = 44;
 constexpr int barHeight = 48;
 constexpr int bodyHeight = windowHeight - navHeight - barHeight;

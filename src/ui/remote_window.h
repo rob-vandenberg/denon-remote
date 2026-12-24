@@ -7,6 +7,7 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QList>
+#include <QSize>
 #include <QTimer>
 #include <QWidget>
 
@@ -14,9 +15,10 @@
 #include <optional>
 
 // --- Version ------------------------------------------------------------
-// remote_window.h 2.0.52
+// remote_window.h 2.0.53
 
 // --- Version history ----------------------------------------------------
+// v2.0.53: The interface size is limited to what fits on the screen
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 class PositionSaver;
@@ -71,6 +73,10 @@ public:
         SizeFlyout *sizeFlyout = nullptr;
     };
 
+    static constexpr int designWidth = 680;   // at 100%
+    static constexpr int designHeight = 688;
+    static constexpr int afterShowMs = 300;   // by then the desktop has given the window its place and title bar
+    static std::optional<QSize> roomForTests;
     static constexpr int volumeHoldMs = 600;  // echoes are ignored this long after the user moved the slider
 
     // theme: "dark", "light", or empty to follow the desktop.
@@ -78,7 +84,7 @@ public:
     ~RemoteWindow() override;
 
     const Parts &parts() const { return m; }
-    void setSaver(PositionSaver *saver) { m_saver = saver; }
+    void setSaver(PositionSaver *saver);
     void setMoreMenu(QMenu *menu) { m_moreMenu = menu; }
 
     void setVisible(bool visible) override;
@@ -131,6 +137,13 @@ private:
                             const QString &tip = {}, const QString &colour = {});
     QPushButton *tile(const QString &text, const QString &icon, int index, int top, const Action &action);
     void buildAgain();
+    // The interface size (remote_window_size.cpp): never larger than what fits on the screen.
+    QSize room() const;      // the place on the screen for the window without its title bar
+    int largestFit() const;  // in percent
+    void fitSize();          // the size the person chose, or the largest that fits
+    void afterShow();
+    void onRoom(const QSize &room);
+    void limitSizeSlider();
     void applySize();
     void useTheme(bool dark);
     void updateIcon();
@@ -167,6 +180,8 @@ private:
     std::optional<int> m_pendingVolume;
     QMenu *m_moreMenu = nullptr;
     PositionSaver *m_saver = nullptr;
+    int m_chosenSize;            // in percent; the window is smaller when this does not fit
+    QSize m_room;                // as KWin told it; invalid when it did not
     bool m_ending = false;  // the program quits: closing is no longer hiding
     QElapsedTimer m_inactiveSince;  // started when the window stops being the active one
     QTimer m_volumeTimer;

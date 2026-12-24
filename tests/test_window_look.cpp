@@ -14,9 +14,10 @@
 #include <QMenu>
 
 // --- Version ------------------------------------------------------------
-// test_window_look.cpp 2.0.52
+// test_window_look.cpp 2.0.53
 
 // --- Version history ----------------------------------------------------
+// v2.0.53: The interface size is limited by the screen
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 // The interface size, the themes, the icons, the window position and "Start at login" in the tray menu.
@@ -41,6 +42,7 @@ private slots:
     void cleanup() { stopProgram(); }
 
     void interfaceSize();
+    void sizeFitsOnTheScreen();
     void savedSizeAndTheme();
     void themeButton();
     void followsTheDesktop();
@@ -104,6 +106,55 @@ void TestWindowLook::interfaceSize()
     slider->setValue(20);
     QTRY_COMPARE(window().width(), 680);
     QVERIFY(allPartsShown());
+}
+
+void TestWindowLook::sizeFitsOnTheScreen()
+{
+    // 1920 x 1080 without the taskbar and the title bar: 145% is 986 x 998, 150% is 1020 x 1032.
+    RemoteWindow::roomForTests = QSize(1920, 1010);
+    window().openSize();
+    QCOMPARE(parts().sizeFlyout->slider->maximum() * 5, 145);
+    parts().sizeFlyout->slider->setValue(40);
+    QTRY_COMPARE(window().size(), QSize(986, 998));
+    QTest::keyClick(&window(), Qt::Key_Right);
+    QCoreApplication::processEvents();
+    QCOMPARE(window().width(), 986);
+    QCOMPARE(Config::load().values["size"_L1].toInt(), 145);
+
+    // Moved to a smaller screen while open: it fits there when the slider opens, and when it is shown again.
+    RemoteWindow::roomForTests = QSize(1280, 690);
+    window().closeSize();
+    QCOMPARE(window().width(), 986);
+    window().openSize();
+    QVERIFY(parts().sizeFlyout->isVisible());
+    QCOMPARE(window().size(), QSize(680, 688));
+    QCOMPARE(parts().sizeFlyout->slider->value() * 5, 100);
+    QCOMPARE(parts().sizeFlyout->slider->maximum() * 5, 100);
+    QCoreApplication::processEvents();
+    RemoteWindow::roomForTests = QSize(4000, 4000);
+    window().hide();
+    window().show();
+    QCOMPARE(window().width(), 986);
+    RemoteWindow::roomForTests = QSize(1280, 690);
+    window().hide();
+    window().show();
+    QCOMPARE(window().size(), QSize(680, 688));
+    QCOMPARE(Config::load().values["size"_L1].toInt(), 145);  // the choice stays remembered
+    RemoteWindow::roomForTests = QSize(4000, 4000);
+    window().hide();
+    window().show();
+    QCOMPARE(window().size(), QSize(986, 998));
+    window().openSize();
+    QCOMPARE(parts().sizeFlyout->slider->maximum() * 5, 200);
+
+    RemoteWindow::roomForTests = QSize(600, 4000);  // the width counts too
+    window().hide();
+    window().show();
+    QCOMPARE(window().width(), 578);
+    RemoteWindow::roomForTests.reset();  // the real way to ask: the test platform's screen is 800 x 800
+    window().hide();
+    window().show();
+    QCOMPARE(window().width(), 782);
 }
 
 void TestWindowLook::savedSizeAndTheme()

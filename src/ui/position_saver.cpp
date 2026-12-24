@@ -20,9 +20,10 @@
 #endif
 
 // --- Version ------------------------------------------------------------
-// position_saver.cpp 2.0.52
+// position_saver.cpp 2.0.53
 
 // --- Version history ----------------------------------------------------
+// v2.0.53: KWin also tells how much room the screen has
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 using namespace Qt::StringLiterals;
@@ -36,6 +37,10 @@ const QString script = uR"(
 for (const w of workspace.windowList()) {
     if (w.resourceClass == "denon-remote" && w.normalWindow && /%1/.test(w.caption)) {
         const g = w.frameGeometry;
+        const area = workspace.clientArea(KWin.MaximizeArea, w);
+        callDBus("org.denon_remote.App", "/Position", "org.denon_remote.Position", "setRoom",
+                 Math.floor(area.width - g.width + w.clientGeometry.width) + ","
+                 + Math.floor(area.height - g.height + w.clientGeometry.height));
         callDBus("org.denon_remote.App", "/Position", "org.denon_remote.Position", "setPosition",
                  Math.round(g.x) + "," + Math.round(g.y));
     }
@@ -86,8 +91,14 @@ void PositionSaver::capture(const QPoint &position, std::function<void()> done)
     }
 #ifndef Q_OS_WIN
     if (asksKWin) {
-        if (done)
+        if (done && m_done) {  // an earlier question still waits for its answer: both are served by it
+            m_done = [first = std::move(m_done), second = std::move(done)] {
+                first();
+                second();
+            };
+        } else if (done) {
             m_done = std::move(done);
+        }
         if (m_timeout.isActive())
             return;  // KWin is asked already
         m_timeout.start();
@@ -117,6 +128,13 @@ void PositionSaver::setPosition(const QString &value)
         m_told = value;
     }
     finish();
+}
+
+void PositionSaver::setRoom(const QString &value)
+{
+    static const QRegularExpression room(u"\\A([0-9]{1,6}),([0-9]{1,6})\\z"_s);
+    if (const QRegularExpressionMatch match = room.match(value); match.hasMatch())
+        emit roomKnown({match.captured(1).toInt(), match.captured(2).toInt()});
 }
 
 void PositionSaver::finish()

@@ -20,9 +20,10 @@
 #include <QStyleHints>
 
 // --- Version ------------------------------------------------------------
-// remote_window.cpp 2.0.52
+// remote_window.cpp 2.0.53
 
 // --- Version history ----------------------------------------------------
+// v2.0.53: The interface size moved to remote_window_size.cpp; it is fitted to the screen before the window shows
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 // The window itself: showing, hiding, its theme and size.
@@ -36,7 +37,7 @@ constexpr int trayClickMs = 500;
 } // namespace
 
 RemoteWindow::RemoteWindow(State &state, const QString &theme, QWidget *parent)
-    : QWidget(parent), m_state(state), m_themeChoice(theme)
+    : QWidget(parent), m_state(state), m_themeChoice(theme), m_chosenSize(theme::size())
 {
     theme::setDark(theme.isEmpty() ? theme::isDesktopDark() : theme == "dark"_L1);
     setObjectName(u"remote"_s);
@@ -120,16 +121,6 @@ void RemoteWindow::useTheme(bool dark)
     buildAgain();
 }
 
-void RemoteWindow::applySize()
-{
-    const int percent = m.sizeFlyout->percent();
-    if (percent == theme::size())
-        return;
-    theme::setSize(percent);
-    buildAgain();
-    emit sizeChanged(percent);
-}
-
 // Builds every part of the window again; it keeps its place, page, zone and open size flyout.
 void RemoteWindow::buildAgain()
 {
@@ -162,9 +153,15 @@ void RemoteWindow::removeLater(const QList<QWidget *> &widgets)
 
 void RemoteWindow::setVisible(bool visible)
 {
-    if (visible && !isVisible() && m_saver)
-        m_saver->place(this);
+    const bool appears = visible && !isVisible();
+    if (appears) {
+        if (m_saver)
+            m_saver->place(this);
+        fitSize();
+    }
     QWidget::setVisible(visible);
+    if (appears)
+        QTimer::singleShot(afterShowMs, this, &RemoteWindow::afterShow);
 }
 
 void RemoteWindow::leave(const Action &then)

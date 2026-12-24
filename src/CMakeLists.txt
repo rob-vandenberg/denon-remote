@@ -36,7 +36,7 @@ qt_add_library(denon_remote_parts STATIC
     ui/position_saver.cpp ui/position_saver.h
     ui/qt_setup.cpp ui/qt_setup.h
     ui/remote_window.cpp ui/remote_window.h
-    ui/remote_window_build.cpp ui/remote_window_flyouts.cpp ui/remote_window_refresh.cpp
+    ui/remote_window_build.cpp ui/remote_window_flyouts.cpp ui/remote_window_refresh.cpp ui/remote_window_size.cpp
     ui/taskbar_theme.cpp ui/taskbar_theme.h
     ui/theme.cpp ui/theme.h
     ui/tray.cpp ui/tray.h

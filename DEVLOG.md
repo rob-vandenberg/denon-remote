@@ -23,3 +23,11 @@ in a virtual KDE Wayland session. Faults of the Python version that are gone:
 11. The interface size changes when the mouse button is released, also after a press on the slider's track.
 12. The Windows setup can close the program with the About box open beside the remote.
 13. The requests to GitHub no longer carry the language of the person's system.
+
+## 2026-12-24, 2.0.53: the interface size fits on the screen
+
+The size slider stops at the largest size at which the remote with its title bar fits on its screen, without the
+taskbar. A remembered size that does not fit opens at the largest that does, and stays remembered for a larger screen.
+On X11 and Windows Qt tells the free part of the screen; on KDE Wayland KWin tells it, through the script that reports
+the window's place; on other Wayland desktops, and on X11 with several screens, nobody tells it, and 48 pixels are kept
+free for the bar. Tried in a virtual KDE session on Wayland and on X11.

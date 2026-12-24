@@ -6,6 +6,7 @@
 
 #include "core/state.h"
 #include "ui/flyouts.h"
+#include "ui/position_saver.h"
 #include "ui/theme.h"
 
 #include <QApplication>
@@ -13,9 +14,10 @@
 #include <QMenu>
 
 // --- Version ------------------------------------------------------------
-// remote_window_flyouts.cpp 2.0.52
+// remote_window_flyouts.cpp 2.0.53
 
 // --- Version history ----------------------------------------------------
+// v2.0.53: The size slider stops at what fits on the screen
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 // The volume and size flyouts and the menus of the remote window.
@@ -58,6 +60,9 @@ void RemoteWindow::openSize()
         return;
     }
     closeVolume();
+    limitSizeSlider();
+    if (m_saver && m_saver->asksKWin)
+        m_saver->capture(pos());  // KWin tells the room on this screen
     const QToolButton *button = m.sizeButton;
     m.sizeFlyout->move(button->mapToGlobal(button->rect().topLeft()) - QPoint(0, m.sizeFlyout->height()));
     m.sizeFlyout->show();

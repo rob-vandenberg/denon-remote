@@ -33,7 +33,8 @@ It runs on Linux and on Windows 10 and 11, in a dark or a light theme, and scale
    right of the arrow keys, with the active mode lit.
 5. **Zones:** Zone 2, when the receiver has it, with its own power, input and volume.
 6. **Theme and size:** the theme button switches between dark and light at once; without a choice the window follows
-   your desktop. The size button scales the whole window from 50% to 200%. Both are remembered.
+   your desktop. The size button scales the whole window from 50% to 200%, as far as it
+   fits on your screen. Both are remembered.
 7. **One copy at a time:** starting it again brings the running copy's window to the front.
 8. **Start at login**, if you want it, from the tray menu.
 9. **Updates itself:** it finds a newer version on GitHub, downloads it, checks it against GitHub's SHA-256
@@ -53,11 +54,11 @@ Download the package for your system from the
 Open the package with your software installer, or install it from a terminal, for example:
 
 ```bash
-sudo apt install ./denon-remote-2.0.52-amd64.deb
+sudo apt install ./denon-remote-2.0.53-amd64.deb
 ```
 
 ```bash
-sudo dnf install ./denon-remote-2.0.52-x86_64.rpm
+sudo dnf install ./denon-remote-2.0.53-x86_64.rpm
 ```
 
 On Windows, run the setup; it installs for all users or for you alone, with a Start menu entry and an uninstaller.
