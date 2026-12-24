@@ -51,3 +51,7 @@ fits; 100% is remembered then. On KDE Wayland KWin is asked first how much room 
 ## 2026-12-24, 2.0.56: the photo of the AVR-X3500H
 
 The owner added a front photo of the AVR-X3500H to `art/models/`; the program finds it by its name, without a code change.
+
+## 2026-12-24, 2.0.57: a sharper photo of the AVR-X3500H
+
+The owner replaced the photo of the AVR-X3500H in `art/models/` by a larger, sharper one; no code change.
