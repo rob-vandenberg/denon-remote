@@ -12,11 +12,13 @@
 
 #include <QJsonArray>
 #include <QMenu>
+#include <QStackedWidget>
 
 // --- Version ------------------------------------------------------------
-// test_window_look.cpp 2.0.54
+// test_window_look.cpp 2.0.55
 
 // --- Version history ----------------------------------------------------
+// v2.0.55: The keys of the interface size
 // v2.0.54: The window moves onto the screen
 // v2.0.53: The interface size is limited by the screen
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
@@ -45,6 +47,7 @@ private slots:
     void interfaceSize();
     void sizeFitsOnTheScreen();
     void movesOntoTheScreen();
+    void sizeKeys();
     void savedSizeAndTheme();
     void themeButton();
     void followsTheDesktop();
@@ -191,6 +194,64 @@ void TestWindowLook::movesOntoTheScreen()
     window().show();
     QTRY_VERIFY(inside());
     program->saver.placesItself = false;
+}
+
+void TestWindowLook::sizeKeys()
+{
+    const auto press = [this](Qt::Key key, Qt::KeyboardModifiers more = {}) {
+        QTest::keyClick(&window(), key, Qt::ControlModifier | more);
+        QCoreApplication::processEvents();
+    };
+    const auto saved = [] { return Config::load().values["size"_L1].toInt(); };
+    press(Qt::Key_0);
+    QCOMPARE(window().size(), QSize(680, 688));
+    press(Qt::Key_Plus);
+    QCOMPARE(theme::size(), 105);
+    QCOMPARE(window().width(), 714);
+    QCOMPARE(saved(), 105);
+    press(Qt::Key_Plus);
+    press(Qt::Key_Equal);
+    press(Qt::Key_Plus, Qt::KeypadModifier);
+    QCOMPARE(theme::size(), 120);
+    press(Qt::Key_Minus);
+    press(Qt::Key_Minus, Qt::KeypadModifier);
+    QCOMPARE(theme::size(), 110);
+    press(Qt::Key_0, Qt::KeypadModifier);
+    QCOMPARE(theme::size(), 100);
+    QCOMPARE(saved(), 100);
+    QTest::keyClick(&window(), Qt::Key_Minus);  // without Ctrl nothing happens
+    QCoreApplication::processEvents();
+    QCOMPARE(theme::size(), 100);
+
+    window().openSize();  // the slider goes along
+    press(Qt::Key_Plus);
+    QVERIFY(parts().sizeFlyout->isVisible() && allPartsShown());
+    QCOMPARE(parts().sizeFlyout->percent(), 105);
+    QCOMPARE(parts().sizeFlyout->label->text(), u"105%"_s);
+    window().closeSize();
+    window().showPage(1);
+    press(Qt::Key_Minus);
+    QCOMPARE(theme::size(), 100);
+    QCOMPARE(parts().pages->currentIndex(), 1);
+    window().showPage(0);
+
+    RemoteWindow::roomForTests = QSize(600, 4000);  // 85% fits
+    press(Qt::Key_0);
+    QCOMPARE(theme::size(), 85);
+    QCOMPARE(saved(), 100);
+    press(Qt::Key_Plus);
+    QCOMPARE(theme::size(), 85);
+    QCOMPARE(saved(), 100);
+    press(Qt::Key_Minus);
+    QCOMPARE(saved(), 80);
+    for (int i = 0; i < 8; ++i)
+        press(Qt::Key_Minus);
+    QCOMPARE(theme::size(), 50);
+    RemoteWindow::roomForTests = QSize(4000, 4000);
+    for (int i = 0; i < 32; ++i)
+        press(Qt::Key_Plus);
+    QCOMPARE(theme::size(), 200);
+    press(Qt::Key_0);
 }
 
 void TestWindowLook::savedSizeAndTheme()

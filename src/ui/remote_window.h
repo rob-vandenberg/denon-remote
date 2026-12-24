@@ -15,9 +15,10 @@
 #include <optional>
 
 // --- Version ------------------------------------------------------------
-// remote_window.h 2.0.54
+// remote_window.h 2.0.55
 
 // --- Version history ----------------------------------------------------
+// v2.0.55: Ctrl and +, - or 0 change the interface size
 // v2.0.54: The window is moved onto the screen
 // v2.0.53: The interface size is limited to what fits on the screen
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
@@ -148,6 +149,8 @@ private:
     void onRoom(const QSize &room);
     void limitSizeSlider();
     void applySize();
+    void chooseSize(int percent);
+    void buildSizeKeys();
     QScreen *ownScreen() const;
     QRect wholeFrame() const;
     QRect seenFrame() const;  // the window with its title bar, as a person sees it

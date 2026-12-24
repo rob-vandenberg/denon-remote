@@ -13,14 +13,16 @@
 #include <QGuiApplication>
 #include <QRegion>
 #include <QScreen>
+#include <QShortcut>
 #include <QWindow>
 
 #include <algorithm>
 
 // --- Version ------------------------------------------------------------
-// remote_window_size.cpp 2.0.54
+// remote_window_size.cpp 2.0.55
 
 // --- Version history ----------------------------------------------------
+// v2.0.55: Ctrl and +, - or 0 change the interface size
 // v2.0.54: The window is moved onto the screen after a change of its size
 // v2.0.53: Initial release: the interface size, never larger than what fits on the screen
 
@@ -167,9 +169,39 @@ void RemoteWindow::applySize()
     const int percent = m.sizeFlyout->percent();
     if (percent == theme::size())
         return;
+    chooseSize(percent);
+}
+
+void RemoteWindow::chooseSize(int percent)
+{
     m_chosenSize = percent;
-    theme::setSize(percent);
-    buildAgain();
+    fitSize();
     showWhole();
     emit sizeChanged(percent);
+}
+
+// Ctrl and +, - or 0; Qt counts those of the number pad too.
+void RemoteWindow::buildSizeKeys()
+{
+    const auto onKeys = [this](const QList<QKeySequence> &keys, const Action &change) {
+        auto *shortcut = new QShortcut(this);
+        shortcut->setKeys(keys);
+        connect(shortcut, &QShortcut::activated, this, [this, change] {
+            if (m.sizeFlyout->slider->isSliderDown())
+                return;
+            if (m_saver && m_saver->asksKWin)
+                m_saver->capture(wholeFrame().topLeft(), change);  // KWin tells the room on this screen first
+            else
+                change();
+        });
+    };
+    onKeys({Qt::CTRL | Qt::Key_Plus, Qt::CTRL | Qt::Key_Equal}, [this] {
+        if (const int largest = largestFit(); theme::size() < largest)
+            chooseSize(std::min(theme::size() + theme::sizeStep, largest));
+    });
+    onKeys({Qt::CTRL | Qt::Key_Minus}, [this] {
+        if (theme::size() > theme::smallestSize)
+            chooseSize(std::min(theme::size() - theme::sizeStep, largestFit()));
+    });
+    onKeys({Qt::CTRL | Qt::Key_0}, [this] { chooseSize(theme::standardSize); });
 }

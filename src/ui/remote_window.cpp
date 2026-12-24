@@ -20,9 +20,10 @@
 #include <QStyleHints>
 
 // --- Version ------------------------------------------------------------
-// remote_window.cpp 2.0.54
+// remote_window.cpp 2.0.55
 
 // --- Version history ----------------------------------------------------
+// v2.0.55: Ctrl and +, - or 0 change the interface size
 // v2.0.54: A window that opens is moved onto the screen
 // v2.0.53: The interface size moved to remote_window_size.cpp; it is fitted to the screen before the window shows
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
@@ -71,6 +72,7 @@ RemoteWindow::RemoteWindow(State &state, const QString &theme, QWidget *parent)
     });
     connect(new QShortcut(QKeySequence(Qt::Key_F1), this), &QShortcut::activated, this,
             &RemoteWindow::aboutRequested);
+    buildSizeKeys();
 
     build();
     connect(&state, &State::changed, this, &RemoteWindow::refresh);

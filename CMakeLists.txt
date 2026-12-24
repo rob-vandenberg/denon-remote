@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Rob Vandenberg <RobVandenberg64@gmail.com>
 
 cmake_minimum_required(VERSION 3.21)
-project(denon-remote VERSION 2.0.54 LANGUAGES CXX)
+project(denon-remote VERSION 2.0.55 LANGUAGES CXX)
 
 # --- Version ------------------------------------------------------------
 # CMakeLists.txt 2.0.52

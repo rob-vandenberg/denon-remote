@@ -54,7 +54,9 @@ which it replaces from version 2.0.52 on: what the user sees and gets is the sam
    bar, fits on the screen it is on, without the taskbar. A remembered size that does not fit opens at the largest that
    does, and comes back on a larger screen. After a change of the size, and when the window opens, a window that is not
    completely visible is moved just far enough to be so, without the taskbar covering it (on X11, on KDE Wayland and on
-   Windows; other Wayland desktops let no program move its window).
+   Windows; other Wayland desktops let no program move its window). While the remote window is the active window,
+   Ctrl++ (also Ctrl+=) makes it 5% larger and Ctrl+- 5% smaller, within the same limits, and Ctrl+0 sets it to 100%, or
+   to the largest size that fits; the keys of the number pad count too.
 8. Theme: the button left of the interface size icon in the bottom bar (a half dark, half light circle) switches the
    window between a dark and a light theme at once: colours and icons. The choice is remembered
    between starts; until the first click the window follows the desktop's theme, also when that changes. The tray

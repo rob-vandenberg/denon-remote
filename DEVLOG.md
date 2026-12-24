@@ -42,3 +42,8 @@ desktops let no program move its window. With several screens on X11 Qt does not
 a virtual KDE session, on X11 with one and two screens and on Wayland.
 
 This is the first release of the C++ version: its history was joined to the Python version's in the same repository.
+
+## 2026-12-24, 2.0.55: keys for the interface size
+
+Ctrl++ (also Ctrl+=) and Ctrl+- change the interface size by 5%, and Ctrl+0 sets it to 100%, or to the largest size that
+fits; 100% is remembered then. On KDE Wayland KWin is asked first how much room the screen has, as when the slider opens.
