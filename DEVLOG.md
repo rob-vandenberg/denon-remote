@@ -47,3 +47,7 @@ This is the first release of the C++ version: its history was joined to the Pyth
 
 Ctrl++ (also Ctrl+=) and Ctrl+- change the interface size by 5%, and Ctrl+0 sets it to 100%, or to the largest size that
 fits; 100% is remembered then. On KDE Wayland KWin is asked first how much room the screen has, as when the slider opens.
+
+## 2026-12-24, 2.0.56: the photo of the AVR-X3500H
+
+The owner added a front photo of the AVR-X3500H to `art/models/`; the program finds it by its name, without a code change.
