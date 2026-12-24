@@ -14,9 +14,10 @@
 #include <QMenu>
 
 // --- Version ------------------------------------------------------------
-// remote_window_flyouts.cpp 2.0.53
+// remote_window_flyouts.cpp 2.0.54
 
 // --- Version history ----------------------------------------------------
+// v2.0.54: The size slider goes along when the window is moved
 // v2.0.53: The size slider stops at what fits on the screen
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
@@ -62,11 +63,16 @@ void RemoteWindow::openSize()
     closeVolume();
     limitSizeSlider();
     if (m_saver && m_saver->asksKWin)
-        m_saver->capture(pos());  // KWin tells the room on this screen
-    const QToolButton *button = m.sizeButton;
-    m.sizeFlyout->move(button->mapToGlobal(button->rect().topLeft()) - QPoint(0, m.sizeFlyout->height()));
+        m_saver->capture(wholeFrame().topLeft());  // KWin tells the room on this screen
+    placeSizeFlyout();
     m.sizeFlyout->show();
     qApp->installEventFilter(this);
+}
+
+void RemoteWindow::placeSizeFlyout()
+{
+    const QToolButton *button = m.sizeButton;
+    m.sizeFlyout->move(button->mapToGlobal(button->rect().topLeft()) - QPoint(0, m.sizeFlyout->height()));
 }
 
 void RemoteWindow::closeSize()

@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Rob Vandenberg <RobVandenberg64@gmail.com>
 
 cmake_minimum_required(VERSION 3.21)
-project(denon-remote VERSION 2.0.53 LANGUAGES CXX)
+project(denon-remote VERSION 2.0.54 LANGUAGES CXX)
 
 # --- Version ------------------------------------------------------------
 # CMakeLists.txt 2.0.52
@@ -23,6 +23,8 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Svg Widgets)
 if(NOT WIN32)
     find_package(Qt6 6.8 REQUIRED COMPONENTS DBus)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb)  # Qt on X11 uses the same library
 endif()
 qt_standard_project_setup(REQUIRES 6.8)
 

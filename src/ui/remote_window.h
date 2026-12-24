@@ -15,9 +15,10 @@
 #include <optional>
 
 // --- Version ------------------------------------------------------------
-// remote_window.h 2.0.53
+// remote_window.h 2.0.54
 
 // --- Version history ----------------------------------------------------
+// v2.0.54: The window is moved onto the screen
 // v2.0.53: The interface size is limited to what fits on the screen
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
@@ -27,6 +28,7 @@ class QLabel;
 class QListWidget;
 class QMenu;
 class QPushButton;
+class QScreen;
 class QScrollArea;
 class QStackedWidget;
 class QToolButton;
@@ -76,6 +78,7 @@ public:
     static constexpr int designWidth = 680;   // at 100%
     static constexpr int designHeight = 688;
     static constexpr int afterShowMs = 300;   // by then the desktop has given the window its place and title bar
+    static constexpr int resizedMs = 150;     // by then KWin knows the new size of the window
     static std::optional<QSize> roomForTests;
     static constexpr int volumeHoldMs = 600;  // echoes are ignored this long after the user moved the slider
 
@@ -145,6 +148,11 @@ private:
     void onRoom(const QSize &room);
     void limitSizeSlider();
     void applySize();
+    QScreen *ownScreen() const;
+    QRect wholeFrame() const;
+    QRect seenFrame() const;  // the window with its title bar, as a person sees it
+    void showWhole();        // moves the window just far enough to be completely visible
+    void placeSizeFlyout();
     void useTheme(bool dark);
     void updateIcon();
     static void removeLater(const QList<QWidget *> &widgets);
@@ -187,4 +195,5 @@ private:
     QTimer m_volumeTimer;
     QTimer m_volumeHold;
     QTimer m_sizeTimer;
+    QTimer m_wholeTimer;
 };

@@ -20,9 +20,10 @@
 #include <QStyleHints>
 
 // --- Version ------------------------------------------------------------
-// remote_window.cpp 2.0.53
+// remote_window.cpp 2.0.54
 
 // --- Version history ----------------------------------------------------
+// v2.0.54: A window that opens is moved onto the screen
 // v2.0.53: The interface size moved to remote_window_size.cpp; it is fitted to the screen before the window shows
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
@@ -56,6 +57,9 @@ RemoteWindow::RemoteWindow(State &state, const QString &theme, QWidget *parent)
     m_sizeTimer.setSingleShot(true);
     m_sizeTimer.setInterval(0);
     connect(&m_sizeTimer, &QTimer::timeout, this, &RemoteWindow::applySize);
+    m_wholeTimer.setSingleShot(true);
+    m_wholeTimer.setInterval(resizedMs);
+    connect(&m_wholeTimer, &QTimer::timeout, this, [this] { m_saver->askToShowWhole(); });
     connect(qGuiApp, &QGuiApplication::focusWindowChanged, this, [this](QWindow *window) {
         if (window)
             return;
@@ -75,7 +79,7 @@ RemoteWindow::RemoteWindow(State &state, const QString &theme, QWidget *parent)
     connect(qApp, &QApplication::aboutToQuit, this, [this] {
         m_ending = true;
         if (m_saver && m_saver->placesItself && isVisible() && !isMinimized())
-            m_saver->capture(pos());
+            m_saver->capture(wholeFrame().topLeft());
     });
     connect(&state, &State::infoChanged, this, &RemoteWindow::rebuild);
     rebuild();
@@ -155,9 +159,10 @@ void RemoteWindow::setVisible(bool visible)
 {
     const bool appears = visible && !isVisible();
     if (appears) {
-        if (m_saver)
-            m_saver->place(this);
+        const bool placed = m_saver && m_saver->place(this);
         fitSize();
+        if (placed)
+            showWhole();
     }
     QWidget::setVisible(visible);
     if (appears)
@@ -167,7 +172,7 @@ void RemoteWindow::setVisible(bool visible)
 void RemoteWindow::leave(const Action &then)
 {
     if (m_saver && isVisible())
-        m_saver->capture(pos(), then);
+        m_saver->capture(wholeFrame().topLeft(), then);
     else
         then();
 }
@@ -207,7 +212,7 @@ void RemoteWindow::changeEvent(QEvent *event)
             m_inactiveSince.start();
             // Now, and not only when it hides: the computer may be shut down with the window open.
             if (m_saver && isVisible() && !isMinimized())
-                m_saver->capture(pos());
+                m_saver->capture(wholeFrame().topLeft());
         }
     }
     QWidget::changeEvent(event);

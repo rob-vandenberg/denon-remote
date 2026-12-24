@@ -14,9 +14,10 @@
 #include <QMenu>
 
 // --- Version ------------------------------------------------------------
-// test_window_look.cpp 2.0.53
+// test_window_look.cpp 2.0.54
 
 // --- Version history ----------------------------------------------------
+// v2.0.54: The window moves onto the screen
 // v2.0.53: The interface size is limited by the screen
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
@@ -43,6 +44,7 @@ private slots:
 
     void interfaceSize();
     void sizeFitsOnTheScreen();
+    void movesOntoTheScreen();
     void savedSizeAndTheme();
     void themeButton();
     void followsTheDesktop();
@@ -155,6 +157,40 @@ void TestWindowLook::sizeFitsOnTheScreen()
     window().hide();
     window().show();
     QCOMPARE(window().width(), 782);
+}
+
+void TestWindowLook::movesOntoTheScreen()
+{
+    RemoteWindow::roomForTests.reset();  // the test platform's screen is 800 x 800
+    program->saver.placesItself = true;
+    const auto inside = [this] {
+        const QRect seen(QPoint(window().x(), window().y()), window().geometry().bottomRight());
+        return window().screen()->availableGeometry().contains(app::onLinux ? window().frameGeometry() : seen);
+    };
+    const auto choose = [this](int percent) {
+        if (!parts().sizeFlyout->isVisible())
+            window().openSize();
+        parts().sizeFlyout->slider->setValue(percent / theme::sizeStep);
+        QTRY_COMPARE(theme::size(), percent);
+    };
+    choose(50);
+    window().move(20, 30);
+    choose(80);  // completely visible: it stays
+    QCOMPARE(window().pos(), QPoint(20, 30));
+    window().move(200, 300);
+    choose(100);  // too low and too far right
+    QVERIFY(inside());
+    QVERIFY(window().x() > 100 && window().y() > 90);  // just far enough
+    const QPoint button = parts().sizeButton->mapToGlobal(QPoint());
+    QCOMPARE(parts().sizeFlyout->x(), button.x());  // the slider goes along
+
+    window().move(400, 500);  // moved there by hand: it is left there until it opens again
+    QCoreApplication::processEvents();
+    QCOMPARE(window().pos(), QPoint(400, 500));
+    window().hide();
+    window().show();
+    QTRY_VERIFY(inside());
+    program->saver.placesItself = false;
 }
 
 void TestWindowLook::savedSizeAndTheme()

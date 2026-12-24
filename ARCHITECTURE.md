@@ -16,10 +16,12 @@ C++20 and Qt 6. Everything but `main()` is a library (`src/CMakeLists.txt`), so 
       (`updater_install.cpp`), `install_kind` tells how this copy was installed.
 2. `src/ui/`:
    1. `remote_window`: the window; building it (`_build`), its flyouts and menus (`_flyouts`), what it shows
-      (`_refresh`), its size within the screen (`_size`). It is built again for another size or theme (`theme`, `icons`).
+      (`_refresh`), its size and place within the screen (`_size`, with `free_place` for the screen without its panels). It is built again for another size or theme (`theme`,
+      `icons`).
    2. `tray`, `about_box`, `update_window`, with the dialogs' look in `dialog_look`.
    3. `taskbar_theme` reports a change of the Windows taskbar's own theme.
-   4. `position_saver` keeps the window's place; on KDE Wayland through a KWin script and `kwin_rule`.
+   4. `position_saver` keeps the window's place; on KDE Wayland through a KWin script and `kwin_rule`; the same script moves
+      the window onto the screen.
    5. `application` owns all of it, in the order of its members: the windows go before what they show.
 3. `src/app/main.cpp`: the start. `src/tools/icon_maker.cpp`: the Windows icon, made at every build.
 4. `tests/`: a stand-in receiver and six test programs. They use no real screen and settings in a temporary folder.

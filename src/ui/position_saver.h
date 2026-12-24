@@ -13,9 +13,10 @@
 #include <optional>
 
 // --- Version ------------------------------------------------------------
-// position_saver.h 2.0.53
+// position_saver.h 2.0.54
 
 // --- Version history ----------------------------------------------------
+// v2.0.54: KWin is asked to move the window onto the screen
 // v2.0.53: KWin also tells how much room the screen has
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
@@ -35,9 +36,11 @@ public:
 
     PositionSaver(std::optional<QPoint> stored, Store store, QObject *parent = nullptr);
 
-    void place(QWidget *window) const;  // puts the window back, unless that spot is no longer on a screen
+    bool place(QWidget *window) const;  // puts the window back, unless that spot is no longer on a screen
     // Stores the position; done runs whether or not it worked.
     void capture(const QPoint &position, std::function<void()> done = {});
+
+    void askToShowWhole();  // KWin moves the window until all of it is on the screen
 
     bool placesItself;    // X11 and Windows
     bool asksKWin = false;
@@ -50,6 +53,7 @@ public slots:                           // called by the KWin script
     void setRoom(const QString &value);
 
 private:
+    void ask();
     void finish();
 
     std::optional<QPoint> m_stored;
@@ -57,4 +61,5 @@ private:
     std::function<void()> m_done;
     QString m_told;  // what KWin told last
     QTimer m_timeout;
+    bool m_showWhole = false;  // for the next question to KWin
 };

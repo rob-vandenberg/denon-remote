@@ -52,7 +52,9 @@ which it replaces from version 2.0.52 on: what the user sees and gets is the sam
    takes the size when the mouse button is released, at a click on the track, a wheel notch, or Left and Right. The
    size is remembered between starts. The slider stops at the largest size at which the whole window, with its title
    bar, fits on the screen it is on, without the taskbar. A remembered size that does not fit opens at the largest that
-   does, and comes back on a larger screen.
+   does, and comes back on a larger screen. After a change of the size, and when the window opens, a window that is not
+   completely visible is moved just far enough to be so, without the taskbar covering it (on X11, on KDE Wayland and on
+   Windows; other Wayland desktops let no program move its window).
 8. Theme: the button left of the interface size icon in the bottom bar (a half dark, half light circle) switches the
    window between a dark and a light theme at once: colours and icons. The choice is remembered
    between starts; until the first click the window follows the desktop's theme, also when that changes. The tray

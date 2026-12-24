@@ -31,3 +31,14 @@ taskbar. A remembered size that does not fit opens at the largest that does, and
 On X11 and Windows Qt tells the free part of the screen; on KDE Wayland KWin tells it, through the script that reports
 the window's place; on other Wayland desktops, and on X11 with several screens, nobody tells it, and 48 pixels are kept
 free for the bar. Tried in a virtual KDE session on Wayland and on X11.
+
+## 2026-12-24, 2.0.54: the window moves back onto the screen
+
+After a change of the interface size, and when the window opens, it is moved just far enough to be completely visible,
+without the taskbar covering it. A window that is completely visible already, also across two screens, stays. On X11 and
+Windows the program moves it; on KDE Wayland the KWin script that reports the window's place does. Other Wayland
+desktops let no program move its window. With several screens on X11 Qt does not tell where the panels are, so
+`free_place` reads them from X11 itself (libxcb, which Qt on X11 needs too); the size limit uses this as well. Tried in
+a virtual KDE session, on X11 with one and two screens and on Wayland.
+
+This is the first release of the C++ version: its history was joined to the Python version's in the same repository.

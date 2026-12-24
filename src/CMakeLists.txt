@@ -31,6 +31,7 @@ qt_add_library(denon_remote_parts STATIC
     ui/application_dialogs.cpp
     ui/dialog_look.cpp ui/dialog_look.h
     ui/flyouts.cpp ui/flyouts.h
+    ui/free_place.cpp ui/free_place.h
     ui/icons.cpp ui/icons.h
     ui/kwin_rule.cpp ui/kwin_rule.h
     ui/position_saver.cpp ui/position_saver.h
@@ -47,7 +48,7 @@ target_include_directories(denon_remote_parts PUBLIC "${CMAKE_CURRENT_SOURCE_DIR
 target_compile_definitions(denon_remote_parts PRIVATE DENON_REMOTE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(denon_remote_parts PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Svg Qt6::Widgets)
 if(NOT WIN32)
-    target_link_libraries(denon_remote_parts PUBLIC Qt6::DBus)
+    target_link_libraries(denon_remote_parts PUBLIC Qt6::DBus PkgConfig::XCB)
 endif()
 denon_remote_strict_warnings(denon_remote_parts)
 

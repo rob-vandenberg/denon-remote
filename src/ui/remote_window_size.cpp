@@ -5,19 +5,23 @@
 #include "ui/remote_window.h"
 
 #include "ui/flyouts.h"
+#include "ui/free_place.h"
 #include "ui/position_saver.h"
 #include "ui/theme.h"
 #include "ui/volume_slider.h"
 
 #include <QGuiApplication>
+#include <QRegion>
 #include <QScreen>
+#include <QWindow>
 
 #include <algorithm>
 
 // --- Version ------------------------------------------------------------
-// remote_window_size.cpp 2.0.53
+// remote_window_size.cpp 2.0.54
 
 // --- Version history ----------------------------------------------------
+// v2.0.54: The window is moved onto the screen after a change of its size
 // v2.0.53: Initial release: the interface size, never larger than what fits on the screen
 
 using namespace Qt::StringLiterals;
@@ -40,14 +44,68 @@ QSize RemoteWindow::room() const
         return *roomForTests;
     if (m_room.isValid())
         return m_room;
-    // Where the program places the window itself, a hidden window's position tells the screen it will show on.
-    const QScreen *on = m_saver && m_saver->placesItself ? QGuiApplication::screenAt(pos()) : nullptr;
-    const QSize place = (on ? on : screen())->availableSize() - (frameGeometry().size() - size());
-    // Qt counts the desktop's own bar as free on Wayland, where only KWin tells better, and on X11 with several screens.
-    const QString platform = QGuiApplication::platformName();
-    const bool barUnknown =
-        platform.startsWith("wayland"_L1) || (platform == "xcb"_L1 && QGuiApplication::screens().size() > 1);
-    return barUnknown ? place - QSize(0, desktopBar) : place;
+    const QSize place = freePlace(ownScreen()).size() - (seenFrame().size() - size());
+    // Only KWin tells where the desktop's own bar is on Wayland.
+    return QGuiApplication::platformName().startsWith("wayland"_L1) ? place - QSize(0, desktopBar) : place;
+}
+
+// Where the program places the window itself, a hidden window's position tells the screen it will show on.
+QScreen *RemoteWindow::ownScreen() const
+{
+    QScreen *own = screen();
+    if (!m_saver || !m_saver->placesItself)
+        return own;
+    int most = 0;
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    for (QScreen *each : screens) {
+        const QRect part = each->geometry() & wholeFrame();
+        if (const int size = part.width() * part.height(); size > most) {
+            most = size;
+            own = each;
+        }
+    }
+    return own;
+}
+
+// Right after the window opens, frameGeometry() and pos() can still be without the title bar on X11.
+QRect RemoteWindow::wholeFrame() const
+{
+    return isVisible() && windowHandle() ? geometry().marginsAdded(windowHandle()->frameMargins()) : frameGeometry();
+}
+
+// Windows puts an invisible border left, right and below the window, and counts it as part of the frame.
+QRect RemoteWindow::seenFrame() const
+{
+    QRect frame = wholeFrame();
+#ifdef Q_OS_WIN
+    frame.setLeft(geometry().left());
+    frame.setRight(geometry().right());
+    frame.setBottom(geometry().bottom());
+#endif
+    return frame;
+}
+
+void RemoteWindow::showWhole()
+{
+    if (!m_saver)
+        return;
+    if (!m_saver->placesItself) {
+        m_wholeTimer.start();  // only KWin can move it
+        return;
+    }
+    const QRect frame = seenFrame();
+    QRegion hidden(frame);
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    for (const QScreen *each : screens)
+        hidden -= freePlace(each);
+    if (hidden.isEmpty())
+        return;
+    const QRect place = freePlace(ownScreen());
+    const QPoint corner(std::max(place.left(), std::min(frame.left(), place.right() + 1 - frame.width())),
+                        std::max(place.top(), std::min(frame.top(), place.bottom() + 1 - frame.height())));
+    move(pos() + corner - frame.topLeft());
+    if (m.sizeFlyout->isVisible())
+        placeSizeFlyout();
 }
 
 int RemoteWindow::largestFit() const
@@ -77,9 +135,10 @@ void RemoteWindow::afterShow()
             return;
         fitSize();
         limitSizeSlider();
+        showWhole();
     };
     if (isVisible() && m_saver && m_saver->asksKWin)
-        m_saver->capture(pos(), fit);  // also when KWin is not there to answer, as on GNOME
+        m_saver->capture(wholeFrame().topLeft(), fit);  // also when KWin is not there to answer, as on GNOME
     else
         fit();
 }
@@ -98,6 +157,7 @@ void RemoteWindow::limitSizeSlider()
     if (theme::size() > largest) {
         theme::setSize(largest);
         buildAgain();
+        showWhole();
     }
     m.sizeFlyout->slider->setMaximum(largest / theme::sizeStep);
 }
@@ -110,5 +170,6 @@ void RemoteWindow::applySize()
     m_chosenSize = percent;
     theme::setSize(percent);
     buildAgain();
+    showWhole();
     emit sizeChanged(percent);
 }
