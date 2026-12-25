@@ -55,3 +55,9 @@ The owner added a front photo of the AVR-X3500H to `art/models/`; the program fi
 ## 2026-12-24, 2.0.57: a sharper photo of the AVR-X3500H
 
 The owner replaced the photo of the AVR-X3500H in `art/models/` by a larger, sharper one; no code change.
+
+## 2026-12-25, 2.0.58: the last version, which offers Chrono Remote for Denon
+
+The update check first looks for a newer Denon Remote, as before. When there is none, it looks at the releases of Chrono
+Remote for Denon, the program that goes on under a new name, and offers its newest version with the same window. Restart
+starts the new program. A skipped version of the one program never hides a version of the other.

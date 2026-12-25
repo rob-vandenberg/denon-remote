@@ -19,9 +19,10 @@
 #include <QVBoxLayout>
 
 // --- Version ------------------------------------------------------------
-// update_window.cpp 2.0.52
+// update_window.cpp 2.0.58
 
 // --- Version history ----------------------------------------------------
+// v2.0.58: The link and the title name the offered program
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 using namespace Qt::StringLiterals;
@@ -117,14 +118,16 @@ void UpdateWindow::showTexts()
     const State state = m_updater.state();
     const bool beforeDownload = state == State::Available || state == State::Downloading;
     const bool afterDownload = state == State::Downloaded || state == State::Installing;
-    setWindowTitle(state == State::Installed ? u"Denon Remote was updated"_s
+    const bool successor = m_updater.offer() && m_updater.offer()->successor;
+    setWindowTitle(state == State::Installed ? (successor ? m_updater.newProgram() + u" is installed"_s
+                                                          : u"Denon Remote was updated"_s)
                    : afterDownload           ? u"Update downloaded"_s
                                              : u"Update available"_s);
     message->setText(m_updater.message());
     const QString page = m_updater.offer() ? m_updater.offer()->page : QString();
     notes->setText(page.isEmpty() ? QString()
-                                  : dialog_look::link(page, u"What is new in Denon Remote %1 (on GitHub)"_s.arg(
-                                                                m_updater.newVersion())));
+                                  : dialog_look::link(page, u"What is new in %1 %2 (on GitHub)"_s.arg(
+                                                                m_updater.newProgram(), m_updater.newVersion())));
     notes->setVisible(!page.isEmpty() && beforeDownload);
     const QString place = m_updater.downloadFolder();
     folder->setText(place.isEmpty() ? QString() : dialog_look::link(place, u"Saved in "_s + place));

@@ -13,9 +13,10 @@
 #include <filesystem>
 
 // --- Version ------------------------------------------------------------
-// updater_download.cpp 2.0.52
+// updater_download.cpp 2.0.58
 
 // --- Version history ----------------------------------------------------
+// v2.0.58: The texts name the offered program
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 // The download: a file is kept only when it is complete and matches GitHub's fingerprint.
@@ -30,8 +31,8 @@ QString Updater::downloadFolder() const
 
 QString Updater::downloadedText() const
 {
-    return u"The update to Denon Remote %1 was downloaded and checked: it is complete and unchanged."_s
-        .arg(newVersion());
+    return u"The update to %1 %2 was downloaded and checked: it is complete and unchanged."_s
+        .arg(newProgram(), newVersion());
 }
 
 void Updater::setProgress(double progress)
@@ -61,7 +62,7 @@ void Updater::download()
     m_broken = false;
     m_stopped = false;
     setProgress(0);
-    set(State::Downloading, u"Downloading Denon Remote %1…"_s.arg(newVersion()));
+    set(State::Downloading, u"Downloading %1 %2…"_s.arg(newProgram(), newVersion()));
     QNetworkReply *reply = m_network.get(request(m_offer->url));
     m_reply = reply;
     connect(reply, &QNetworkReply::readyRead, this, [this, reply] { onChunk(reply); });

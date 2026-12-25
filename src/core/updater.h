@@ -16,9 +16,10 @@
 #include <memory>
 
 // --- Version ------------------------------------------------------------
-// updater.h 2.0.52
+// updater.h 2.0.58
 
 // --- Version history ----------------------------------------------------
+// v2.0.58: Offers Chrono Remote for Denon when there is no newer Denon Remote
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 class Config;
@@ -54,13 +55,16 @@ public:
     const QString &problem() const { return m_problem; }
     const std::optional<UpdateOffer> &offer() const { return m_offer; }
     QString newVersion() const;
+    QString newProgram() const;  // the name of the offered program
     QString downloadFolder() const;  // where the downloaded update is; empty when there is none
     double progress() const { return m_progress; }
 
     void startAutomaticChecks();
     bool isCheckDue() const;               // the automatic check: once a day
     void check(bool byHand);
-    void answer(const QJsonArray &releases, bool byHand);  // GitHub's answer
+    // GitHub's answers: first the releases of Denon Remote, then, when none is newer, those of its successor.
+    void answer(const QJsonArray &releases, bool byHand);
+    void answerSuccessor(const QJsonArray &releases, bool byHand);
     void present(const UpdateOffer &offer, State state = State::Available);
     void skip();
     void putAside();
@@ -70,6 +74,8 @@ public:
     void restart();
 
     int waitMs = 30'000;  // a request that hears nothing for this long has failed
+    QString releasesAddress;   // GitHub's, unless a test sets them
+    QString successorAddress;
     QString saveIn;  // the folder of the download; the user's Downloads folder unless a test sets it
 
 signals:
@@ -84,7 +90,10 @@ private:
     QString availableText() const;
     QString downloadedText() const;
     QNetworkRequest request(const QString &address) const;
-    void onAnswer(QNetworkReply *reply);
+    using Answer = void (Updater::*)(const QJsonArray &releases, bool byHand);
+    void ask(const QString &address, Answer then);
+    void onAnswer(QNetworkReply *reply, Answer then);
+    bool offerNewest(const QJsonArray &releases, bool byHand, bool successor);
     void onChunk(QNetworkReply *reply);
     void onDownloadFinished(QNetworkReply *reply);
     QString downloadProblem(QNetworkReply *reply, qint64 received);  // empty when the file is complete and right

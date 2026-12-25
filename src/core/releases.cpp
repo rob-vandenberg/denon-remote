@@ -10,9 +10,10 @@
 #include <QRegularExpression>
 
 // --- Version ------------------------------------------------------------
-// releases.cpp 2.0.52
+// releases.cpp 2.0.58
 
 // --- Version history ----------------------------------------------------
+// v2.0.58: Reads the releases of the program that takes this one's place too
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 using namespace Qt::StringLiterals;
@@ -69,8 +70,9 @@ std::optional<UpdateOffer> releaseFile(const QJsonObject &asset)
 } // namespace
 
 std::optional<UpdateOffer> newestUpdate(const QJsonArray &releases, InstallKind kind, const VersionNumbers &running,
-                                        const std::optional<VersionNumbers> &skipped)
+                                        const std::optional<VersionNumbers> &skipped, bool successor)
 {
+    const QString notes = QLatin1StringView(successor ? app::successorPage : app::repositoryPage) + u"/releases/"_s;
     const QString ending = fileEnding(kind);
     if (ending.isEmpty())
         return std::nullopt;
@@ -89,7 +91,8 @@ std::optional<UpdateOffer> newestUpdate(const QJsonArray &releases, InstallKind 
                 continue;
             const QString page = release["html_url"_L1].toString();
             file->version = *version;
-            file->page = page.startsWith(QLatin1StringView(app::repositoryPage) + u"/releases/"_s) ? page : QString();
+            file->page = page.startsWith(notes) ? page : QString();
+            file->successor = successor;
             best = file;
             break;
         }

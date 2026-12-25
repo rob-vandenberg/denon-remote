@@ -134,3 +134,7 @@ With a daily automatic check and no setting.
    **Restart** (closes the app and starts the new version) and **Close** (closes only the window). Windows: the app
    closes, and the setup installs and starts the new version.
 7. The requests to GitHub carry only the program's name and version.
+8. When there is no newer Denon Remote, the same check looks at the releases of Chrono Remote for Denon, the program that
+   takes its place, and offers the newest. The window then says "Denon Remote is now called Chrono Remote for Denon.
+   Version x.y.z is available."; download, check, Install and Skip work the same, and **Restart** starts the new program.
+   Skipping a version of the one never hides a version of the other.

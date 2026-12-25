@@ -8,9 +8,10 @@
 #include <QStringList>
 
 // --- Version ------------------------------------------------------------
-// app_info.h 2.0.52
+// app_info.h 2.0.58
 
 // --- Version history ----------------------------------------------------
+// v2.0.58: The page and the name of the program that takes this one's place
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 // The names, addresses and folders of the program itself.
@@ -31,6 +32,9 @@ inline constexpr char name[] = "DenonRemote";
 // The name of the menu entry (denon-remote.desktop), the icon and the window class.
 inline constexpr char id[] = "denon-remote";
 inline constexpr char repositoryPage[] = "https://github.com/rob-vandenberg/denon-remote";
+// The program that takes the place of this one: offered when there is no newer Denon Remote.
+inline constexpr char successorName[] = "Chrono Remote for Denon";
+inline constexpr char successorPage[] = "https://github.com/rob-vandenberg/chrono-remote-for-denon";
 
 QString version();  // x.y.z, from CMakeLists.txt
 QString title();    // "Denon Remote x.y.z", the title bar of the remote window

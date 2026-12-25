@@ -11,9 +11,10 @@
 #include <optional>
 
 // --- Version ------------------------------------------------------------
-// releases.h 2.0.52
+// releases.h 2.0.58
 
 // --- Version history ----------------------------------------------------
+// v2.0.58: An offer names its program: Denon Remote, or the one that takes its place
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 // A version x.y.z, compared number by number.
@@ -32,9 +33,12 @@ struct UpdateOffer {
     QString url;
     qint64 size = 0;
     QString sha256;
+    bool successor = false;  // of Chrono Remote for Denon, which takes the place of Denon Remote
 };
 
 // The newest release above the running version that carries the file of this kind of install. Drafts, pre-releases,
-// the skipped version and every version below it are left out, and so is a file without GitHub's fingerprint.
+// the skipped version and every version below it are left out, and so is a file without GitHub's fingerprint. The
+// releases are those of Denon Remote, or of its successor.
 std::optional<UpdateOffer> newestUpdate(const QJsonArray &releases, InstallKind kind, const VersionNumbers &running,
-                                        const std::optional<VersionNumbers> &skipped = std::nullopt);
+                                        const std::optional<VersionNumbers> &skipped = std::nullopt,
+                                        bool successor = false);

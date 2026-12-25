@@ -17,9 +17,10 @@
 #endif
 
 // --- Version ------------------------------------------------------------
-// updater_install.cpp 2.0.52
+// updater_install.cpp 2.0.58
 
 // --- Version history ----------------------------------------------------
+// v2.0.58: The texts name the offered program, and Restart starts it
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 // The install of a downloaded and checked update, and the restart after it.
@@ -113,7 +114,10 @@ void Updater::onInstalled(bool succeeded, int exitCode, const QByteArray &errors
         return;
     if (succeeded) {
         set(State::Installed,
-            u"Denon Remote was updated to %1. Restart it to use the new version."_s.arg(newVersion()));
+            m_offer && m_offer->successor
+                ? u"%1 %2 is installed and takes the place of Denon Remote. Choose Restart to use it."_s.arg(
+                      newProgram(), newVersion())
+                : u"Denon Remote was updated to %1. Restart it to use the new version."_s.arg(newVersion()));
         return;
     }
     // 126: the password dialog was closed. A cancelled password is a normal event: Install can be tried again.
@@ -142,5 +146,6 @@ void Updater::afterQuit()
     if (m_restartAfterQuit && !app::windows)
         QProcess::startDetached(u"/bin/sh"_s, {u"-c"_s, restartScript, u"denon-remote-restart"_s,
                                                QString::number(QCoreApplication::applicationPid()),
-                                               QLatin1StringView(installedProgram)});
+                                               QLatin1StringView(m_offer && m_offer->successor ? installedSuccessor
+                                                                                         : installedProgram)});
 }

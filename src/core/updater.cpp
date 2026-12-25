@@ -14,9 +14,10 @@
 #include <QNetworkRequest>
 
 // --- Version ------------------------------------------------------------
-// updater.cpp 2.0.52
+// updater.cpp 2.0.58
 
 // --- Version history ----------------------------------------------------
+// v2.0.58: Offers Chrono Remote for Denon when there is no newer Denon Remote
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 // The check: which version is the newest, and what the user is told.
@@ -24,14 +25,20 @@
 using namespace Qt::StringLiterals;
 
 namespace {
-const QString releasesAddress = u"https://api.github.com/repos/rob-vandenberg/denon-remote/releases?per_page=100"_s;
+const QString repositories = u"https://api.github.com/repos/rob-vandenberg/"_s;
+const QString allReleases = u"/releases?per_page=100"_s;
+// The skipped versions of the two programs are kept apart: skipping one never hides a version of the other.
+const QString skippedOwn = u"update_skipped"_s;
+const QString skippedSuccessor = u"successor_skipped"_s;
 constexpr qint64 checkEverySeconds = 24 * 60 * 60;
 constexpr int firstCheckMs = 10'000;     // the first automatic check, after the start
 constexpr int hourMs = 60 * 60 * 1000;   // and after that it looks every hour whether a day has passed
 constexpr qint64 largestAnswer = 4 * 1024 * 1024;
 } // namespace
 
-Updater::Updater(Config &config, InstallKind kind, QObject *parent) : QObject(parent), m_config(config), m_kind(kind)
+Updater::Updater(Config &config, InstallKind kind, QObject *parent) 
+    : QObject(parent), releasesAddress(repositories + u"denon-remote"_s + allReleases),
+      successorAddress(repositories + u"chrono-remote-for-denon"_s + allReleases), m_config(config), m_kind(kind)
 {
     m_hourly.setInterval(hourMs);
     connect(&m_hourly, &QTimer::timeout, this, [this] { check(false); });
@@ -49,8 +56,15 @@ QString Updater::newVersion() const
     return m_offer ? versionText(m_offer->version) : QString();
 }
 
+QString Updater::newProgram() const
+{
+    return QLatin1StringView(m_offer && m_offer->successor ? app::successorName : app::name);
+}
+
 QString Updater::availableText() const
 {
+    if (m_offer && m_offer->successor)
+        return u"Denon Remote is now called %1. Version %2 is available."_s.arg(newProgram(), newVersion());
     return u"Denon Remote %1 is available. You have version %2."_s.arg(newVersion(), app::version());
 }
 
@@ -110,12 +124,17 @@ void Updater::check(bool byHand)
         return;
     m_byHand = byHand;
     set(State::Checking, byHand ? looking : QString());
-    QNetworkReply *reply = m_network.get(request(releasesAddress));
-    m_reply = reply;
-    connect(reply, &QNetworkReply::finished, this, [this, reply] { onAnswer(reply); });
+    ask(releasesAddress, &Updater::answer);
 }
 
-void Updater::onAnswer(QNetworkReply *reply)
+void Updater::ask(const QString &address, Answer then)
+{
+    QNetworkReply *reply = m_network.get(request(address));
+    m_reply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, then] { onAnswer(reply, then); });
+}
+
+void Updater::onAnswer(QNetworkReply *reply, Answer then)
 {
     reply->deleteLater();
     const bool asked = m_byHand;
@@ -123,7 +142,7 @@ void Updater::onAnswer(QNetworkReply *reply)
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QJsonDocument answered = QJsonDocument::fromJson(body);
     if (reply->error() == QNetworkReply::NoError && body.size() <= largestAnswer && answered.isArray()) {
-        answer(answered.array(), asked);
+        (this->*then)(answered.array(), asked);
         return;
     }
     if (!asked) {  // an automatic check says nothing and is tried again later
@@ -140,20 +159,38 @@ void Updater::onAnswer(QNetworkReply *reply)
 
 void Updater::answer(const QJsonArray &releases, bool byHand)
 {
+    if (offerNewest(releases, byHand, false))
+        return;
+    m_byHand = byHand;
+    ask(successorAddress, &Updater::answerSuccessor);
+}
+
+void Updater::answerSuccessor(const QJsonArray &releases, bool byHand)
+{
+    if (offerNewest(releases, byHand, true))
+        return;
     m_config.store(u"update_checked"_s, double(QDateTime::currentMSecsSinceEpoch()) / 1000);
+    if (byHand)
+        set(State::Current, u"You have the newest version, %1."_s.arg(app::version()));
+    else
+        set(State::Idle);
+}
+
+// Whether the releases hold an update; it is offered then.
+bool Updater::offerNewest(const QJsonArray &releases, bool byHand, bool successor)
+{
     const VersionNumbers running = versionNumbers(app::version()).value_or(VersionNumbers{});
     // A skipped version is only kept from the automatic check.
     const std::optional<VersionNumbers> skipped =
-        byHand ? std::nullopt : versionNumbers(m_config.values["update_skipped"_L1].toString());
-    m_offer = newestUpdate(releases, m_kind, running, skipped);
-    if (m_offer) {
-        set(State::Available, availableText());
-        emit offered(byHand);
-    } else if (byHand) {
-        set(State::Current, u"You have the newest version, %1."_s.arg(app::version()));
-    } else {
-        set(State::Idle);
-    }
+        byHand ? std::nullopt : versionNumbers(
+                                m_config.values[successor ? skippedSuccessor : skippedOwn].toString());
+    m_offer = newestUpdate(releases, m_kind, running, skipped, successor);
+    if (!m_offer)
+        return false;
+    m_config.store(u"update_checked"_s, double(QDateTime::currentMSecsSinceEpoch()) / 1000);
+    set(State::Available, availableText());
+    emit offered(byHand);
+    return true;
 }
 
 void Updater::present(const UpdateOffer &offer, State state)
@@ -165,7 +202,7 @@ void Updater::present(const UpdateOffer &offer, State state)
 void Updater::skip()
 {
     if (m_offer)
-        m_config.store(u"update_skipped"_s, newVersion());
+        m_config.store(m_offer->successor ? skippedSuccessor : skippedOwn, newVersion());
     putAside();
 }
 

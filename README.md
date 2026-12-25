@@ -1,5 +1,9 @@
 # Denon Remote
 
+> **Denon Remote is now called [Chrono Remote for Denon](https://github.com/rob-vandenberg/chrono-remote-for-denon).**
+> New versions appear there. Version 2.0.58 is the last Denon Remote; its update check offers you the new program, which
+> takes over your settings.
+
 Denon Remote is a remote control for Denon AV receivers that lives in the system tray. It talks to the receiver over
 your network: power, volume, mute, inputs, sound modes, Quick Select and zones. Everything it shows, the names of the
 inputs included, comes from the receiver itself; you type nothing in.
@@ -56,11 +60,11 @@ Download the package for your system from the
 Open the package with your software installer, or install it from a terminal, for example:
 
 ```bash
-sudo apt install ./denon-remote-2.0.57-amd64.deb
+sudo apt install ./denon-remote-2.0.58-amd64.deb
 ```
 
 ```bash
-sudo dnf install ./denon-remote-2.0.57-x86_64.rpm
+sudo dnf install ./denon-remote-2.0.58-x86_64.rpm
 ```
 
 On Windows, run the setup; it installs for all users or for you alone, with a Start menu entry and an uninstaller.

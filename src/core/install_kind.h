@@ -9,12 +9,14 @@
 #include <QStringList>
 
 // --- Version ------------------------------------------------------------
-// install_kind.h 2.0.52
+// install_kind.h 2.0.58
 
 // --- Version history ----------------------------------------------------
+// v2.0.58: The place of the program that takes this one's place
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 inline constexpr char installedProgram[] = "/opt/denon-remote/denon-remote";  // where the .deb and .rpm put it
+inline constexpr char installedSuccessor[] = "/opt/chrono-remote-for-denon/chrono-remote-for-denon";
 
 InstallKind installKind();
 

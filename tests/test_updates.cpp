@@ -9,6 +9,7 @@
 
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
 #include <QPushButton>
@@ -17,9 +18,10 @@
 #include <QTcpSocket>
 
 // --- Version ------------------------------------------------------------
-// test_updates.cpp 2.0.52
+// test_updates.cpp 2.0.58
 
 // --- Version history ----------------------------------------------------
+// v2.0.58: The offer of Chrono Remote for Denon
 // v2.0.52: Initial release in C++, converted from the Python version 1.0.51
 
 // The updates: what the check answers, the download and its fingerprint, and the update window.
@@ -35,6 +37,7 @@ private slots:
 
     void notInstalledFromAPackage();
     void foundSkippedAndUpToDate();
+    void successor();
     void onceADay();
     void wrongFingerprint();
     void rightFingerprint();
@@ -95,13 +98,65 @@ void TestUpdates::foundSkippedAndUpToDate()
     updater.skip();
     QCOMPARE(updater.state(), Updater::State::Idle);
     QCOMPARE(m_config.values["update_skipped"_L1].toString(), u"99.0.0"_s);
+    updater.releasesAddress = updater.successorAddress = u"http://127.0.0.1:1/"_s;  // never the real GitHub
     updater.answer(m_newer, false);  // the automatic check leaves a skipped version out
-    QCOMPARE(updater.state(), Updater::State::Idle);
+    QTRY_COMPARE(updater.state(), Updater::State::Idle);
     updater.answer(m_newer, true);   // by hand it is offered all the same
     QCOMPARE(updater.state(), Updater::State::Available);
     updater.putAside();
-    updater.answer({}, true);
+    updater.answerSuccessor({}, true);
     QCOMPARE(updater.message(), u"You have the newest version, %1."_s.arg(app::version()));
+}
+
+// GitHub, played by a small server: no newer Denon Remote, then the releases of its successor.
+void TestUpdates::successor()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QByteArrayList asked;
+    QByteArray own = "[]";
+    const QString page = u"https://github.com/rob-vandenberg/chrono-remote-for-denon/releases/tag/99.0.0"_s;
+    QJsonObject release = m_newer[0].toObject();
+    release["html_url"_L1] = page;
+    connect(&server, &QTcpServer::newConnection, &server, [&] {
+        QTcpSocket *client = server.nextPendingConnection();
+        connect(client, &QTcpSocket::readyRead, client, [&, client] {
+            const QByteArray path = client->readAll().split(' ').value(1);
+            asked += path;
+            const QByteArray body = path == "/own" ? own : QJsonDocument(QJsonArray{release}).toJson();
+            client->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size())
+                          + "\r\n\r\n" + body);
+            client->disconnectFromHost();
+        });
+    });
+    Updater updater(m_config, InstallKind::Deb);
+    UpdateWindow window(updater);
+    const QString address = u"http://127.0.0.1:%1/"_s.arg(server.serverPort());
+    updater.releasesAddress = address + u"own"_s;
+    updater.successorAddress = address + u"new"_s;
+    updater.check(true);
+    QTRY_COMPARE(updater.state(), Updater::State::Available);
+    QCOMPARE(asked, (QByteArrayList{"/own", "/new"}));
+    QCOMPARE(updater.message(),
+             u"Denon Remote is now called Chrono Remote for Denon. Version 99.0.0 is available."_s);
+    QCOMPARE(updater.offer()->page, page);
+    QVERIFY(window.notes->text().contains("What is new in Chrono Remote for Denon 99.0.0"_L1));
+    updater.present(*updater.offer(), Updater::State::Installed);
+    QCOMPARE(window.windowTitle(), u"Chrono Remote for Denon is installed"_s);
+    updater.present(*updater.offer());
+    updater.skip();
+    QCOMPARE(m_config.values["update_skipped"_L1].toString(), QString());  // Denon Remote's own is another one
+    m_config.values.remove("update_checked"_L1);
+    updater.check(false);  // the automatic check leaves a skipped version out
+    QTRY_COMPARE(updater.state(), Updater::State::Idle);
+    QVERIFY(!updater.isCheckDue());
+    // A newer Denon Remote comes first.
+    own = QJsonDocument(m_newer).toJson();
+    asked.clear();
+    updater.check(true);
+    QTRY_COMPARE(updater.state(), Updater::State::Available);
+    QCOMPARE(asked, QByteArrayList{"/own"});
+    QVERIFY(updater.message().startsWith("Denon Remote 99.0.0 is available."_L1));
 }
 
 void TestUpdates::onceADay()
